@@ -1,3 +1,5 @@
+import type { LanguageCode } from './languages.js';
+
 export type LetterState = 'correct' | 'present' | 'absent';
 
 export type GameStatus = 'playing' | 'won' | 'lost';
@@ -9,6 +11,8 @@ export interface GuessResult {
 
 export interface GameState {
   date: string;
+  /** Language this game is played in (echo of the requested lang). */
+  lang?: LanguageCode;
   wordLength: number;
   maxAttempts: number;
   guesses: GuessResult[];
@@ -20,6 +24,8 @@ export interface GameState {
 
 export interface TodayResponse {
   date: string;
+  /** Language the response is for (the resolved lang, see resolveLang). */
+  lang?: LanguageCode;
   wordLength: number;
   maxAttempts: number;
   played: boolean;

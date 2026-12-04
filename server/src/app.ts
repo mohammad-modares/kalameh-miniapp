@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { msUntilNextWord, utcDateString, utcYesterdayString } from '../../src/shared/daily.js';
+import { DEFAULT_LANGUAGE, matchLanguageCode, type LanguageCode } from '../../src/shared/languages.js';
 import { THEMES, getTheme } from '../../src/shared/themes.js';
 import type {
   GameState,
@@ -101,6 +102,24 @@ export function createApp(config: Config, store: Store): express.Express {
     });
   }
 
+  /**
+   * Resolve the game language for a request: `?lang=` on GET endpoints,
+   * `lang` in the JSON body on POST endpoints (query wins when both are
+   * present). Accepts BCP-47 codes ('en', 'en-US', 'es_ES') via
+   * matchLanguageCode. Unknown / unsupported / absent values silently
+   * fall back to Persian ('fa') — never a 400 — so old clients that
+   * never send `lang` keep working unchanged.
+   */
+  function resolveLang(req: AuthedRequest): LanguageCode {
+    const raw =
+      typeof req.query.lang === 'string'
+        ? req.query.lang
+        : typeof req.body?.lang === 'string'
+          ? req.body.lang
+          : null;
+    return matchLanguageCode(raw) ?? DEFAULT_LANGUAGE;
+  }
+
   // --- health ---------------------------------------------------------------
   app.get('/health', (_req, res) => {
     res.json({ ok: true });
@@ -111,9 +130,11 @@ export function createApp(config: Config, store: Store): express.Express {
     '/api/today',
     asyncHandler(async (req, res) => {
       const today = utcDateString();
+      const lang = resolveLang(req);
       const valid = auth(req);
       const base: TodayResponse = {
         date: today,
+        lang,
         wordLength: WORD_LENGTH,
         maxAttempts: MAX_ATTEMPTS,
         played: false,
@@ -124,7 +145,7 @@ export function createApp(config: Config, store: Store): express.Express {
         return;
       }
       touchUser(valid);
-      const play = store.getPlay(valid.user.id, today);
+      const play = store.getPlay(valid.user.id, today, lang);
       if (play) {
         base.played = play.guesses.length > 0 || play.finished;
         base.state = playToState(play);
@@ -140,11 +161,14 @@ export function createApp(config: Config, store: Store): express.Express {
       if (!valid) return;
       touchUser(valid);
       const guess = typeof req.body?.guess === 'string' ? req.body.guess : '';
+      const lang = resolveLang(req);
       const result = submitGuess(
         store,
         valid.user.id,
         guess,
         valid.chatInstance ?? null,
+        utcDateString(),
+        lang,
       );
       if ('error' in result) {
         res.status(400).json({ error: result.error });
@@ -161,7 +185,7 @@ export function createApp(config: Config, store: Store): express.Express {
       const valid = requireAuth(req, res);
       if (!valid) return;
       touchUser(valid);
-      const body: StatsResponse = statsFor(store, valid.user.id);
+      const body: StatsResponse = statsFor(store, valid.user.id, resolveLang(req));
       res.json(body);
     }),
   );
@@ -173,15 +197,16 @@ export function createApp(config: Config, store: Store): express.Express {
       if (!valid) return;
       touchUser(valid);
       const today = utcDateString();
+      const lang = resolveLang(req);
       const chatId = typeof req.query.chatId === 'string' ? req.query.chatId : null;
-      const plays = store.getTodayPlays(today, chatId);
+      const plays = store.getTodayPlays(today, chatId, lang);
       const entries = plays
         .map((p) => ({
           userId: p.userId,
           firstName: p.firstName,
           username: p.username,
           wins: p.won ? 1 : 0,
-          currentStreak: currentStreak(store, p.userId),
+          currentStreak: currentStreak(store, p.userId, today, lang),
           todayAttempts: p.attempts,
           todayWon: p.won,
         }))
@@ -203,7 +228,7 @@ export function createApp(config: Config, store: Store): express.Express {
       if (!valid) return;
       touchUser(valid);
       const today = utcDateString();
-      const play = store.getPlay(valid.user.id, today);
+      const play = store.getPlay(valid.user.id, today, resolveLang(req));
       if (!play) {
         res.status(400).json({ error: 'no_play' });
         return;
@@ -292,13 +317,14 @@ export function createApp(config: Config, store: Store): express.Express {
       if (!valid) return;
       touchUser(valid);
       const today = utcDateString();
+      const lang = resolveLang(req);
       const purchase = store.findUnusedPurchase(valid.user.id, 'hint', today);
       if (!purchase) {
         res.status(400).json({ error: 'no_hint_available' });
         return;
       }
-      let play = store.getPlay(valid.user.id, today);
-      if (!play) play = newPlay(valid.user.id, today, valid.chatInstance ?? null);
+      let play = store.getPlay(valid.user.id, today, lang);
+      if (!play) play = newPlay(valid.user.id, today, valid.chatInstance ?? null, lang);
       if (play.finished) {
         res.status(400).json({ error: 'game_over' });
         return;
@@ -322,18 +348,19 @@ export function createApp(config: Config, store: Store): express.Express {
       if (!valid) return;
       touchUser(valid);
       const today = utcDateString();
+      const lang = resolveLang(req);
       const purchase = store.findUnusedPurchase(valid.user.id, 'streak_restore', 'restore');
       if (!purchase) {
         res.status(400).json({ error: 'no_purchase' });
         return;
       }
-      if (!restorable(store, valid.user.id, today)) {
+      if (!restorable(store, valid.user.id, today, lang)) {
         res.status(400).json({ error: 'nothing_to_restore' });
         return;
       }
       const yesterday = utcYesterdayString(new Date(`${today}T00:00:00Z`));
-      store.updatePurchase(purchase.id, { status: 'consumed', payload: yesterday });
-      res.json({ ok: true, currentStreak: currentStreak(store, valid.user.id) });
+      store.updatePurchase(purchase.id, { status: 'consumed', payload: `${yesterday}:${lang}` });
+      res.json({ ok: true, currentStreak: currentStreak(store, valid.user.id, today, lang) });
     }),
   );
 

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { LanguageCode } from '../../src/shared/languages.js';
 import type { GuessResult, ProductId } from '../../src/shared/types.js';
 
 const require = createRequire(import.meta.url);
@@ -27,6 +28,13 @@ const DATA_DIR = HERE.includes(`${sep}dist${sep}`)
 export interface PlayRow {
   userId: number;
   date: string; // YYYY-MM-DD (UTC)
+  /**
+   * Language this play is in — a user has one play per (date, lang).
+   * Optional only so plays built by older code/tests (pre-i18n) still
+   * type-check; missing always means 'fa' (see playLang in game.ts and
+   * the store normalizing it to 'fa' on save/read).
+   */
+  lang?: LanguageCode;
   guesses: GuessResult[];
   won: boolean;
   finished: boolean;
@@ -58,12 +66,12 @@ export interface TodayPlayEntry {
 
 export interface Store {
   upsertUser(user: { id: number; firstName: string; username?: string | null }): void;
-  getPlay(userId: number, date: string): PlayRow | null;
+  getPlay(userId: number, date: string, lang?: LanguageCode): PlayRow | null;
   savePlay(play: PlayRow): void;
   /** All plays of a user, newest first. */
   getPlays(userId: number, limit?: number): PlayRow[];
-  /** Today's plays in one chat (or all chats when chatInstance is null). */
-  getTodayPlays(date: string, chatInstance?: string | null): TodayPlayEntry[];
+  /** Today's plays in one chat (or all chats when chatInstance is null), in one language. */
+  getTodayPlays(date: string, chatInstance?: string | null, lang?: LanguageCode): TodayPlayEntry[];
   addPurchase(p: Omit<PurchaseRow, 'id' | 'createdAt'>): number;
   getPurchase(id: number): PurchaseRow | null;
   updatePurchaseStatus(id: number, status: PurchaseRow['status']): void;
@@ -77,7 +85,7 @@ export interface Store {
   setReminder(chatId: number, userId: number, enabled: boolean): void;
   getReminders(): Array<{ chatId: number; userId: number }>;
   /** Dates the user restored with a paid streak restore (treated as won). */
-  getRestoredDates(userId: number): string[];
+  getRestoredDates(userId: number, lang?: LanguageCode): string[];
   close(): void;
 }
 
@@ -103,13 +111,14 @@ class SqliteStore implements Store {
       CREATE TABLE IF NOT EXISTS plays (
         user_id INTEGER NOT NULL,
         date TEXT NOT NULL,
+        lang TEXT NOT NULL DEFAULT 'fa',
         guesses TEXT NOT NULL DEFAULT '[]',
         won INTEGER NOT NULL DEFAULT 0,
         finished INTEGER NOT NULL DEFAULT 0,
         hints TEXT NOT NULL DEFAULT '[]',
         shared INTEGER NOT NULL DEFAULT 0,
         chat_instance TEXT,
-        PRIMARY KEY (user_id, date)
+        PRIMARY KEY (user_id, date, lang)
       );
       CREATE TABLE IF NOT EXISTS purchases (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -125,6 +134,32 @@ class SqliteStore implements Store {
         enabled INTEGER NOT NULL DEFAULT 1
       );
     `);
+    // Migration: plays created before the i18n pass have no `lang`
+    // column and a (user_id, date) primary key. Rebuild the table so
+    // old rows become Persian plays under the (user_id, date, lang) key.
+    const cols = this.db.prepare('PRAGMA table_info(plays)').all() as Array<{
+      name: string;
+    }>;
+    if (!cols.some((c) => c.name === 'lang')) {
+      this.db.exec(`
+        CREATE TABLE plays_new (
+          user_id INTEGER NOT NULL,
+          date TEXT NOT NULL,
+          lang TEXT NOT NULL DEFAULT 'fa',
+          guesses TEXT NOT NULL DEFAULT '[]',
+          won INTEGER NOT NULL DEFAULT 0,
+          finished INTEGER NOT NULL DEFAULT 0,
+          hints TEXT NOT NULL DEFAULT '[]',
+          shared INTEGER NOT NULL DEFAULT 0,
+          chat_instance TEXT,
+          PRIMARY KEY (user_id, date, lang)
+        );
+        INSERT INTO plays_new (user_id, date, lang, guesses, won, finished, hints, shared, chat_instance)
+          SELECT user_id, date, 'fa', guesses, won, finished, hints, shared, chat_instance FROM plays;
+        DROP TABLE plays;
+        ALTER TABLE plays_new RENAME TO plays;
+      `);
+    }
   }
 
   upsertUser(user: { id: number; firstName: string; username?: string | null }): void {
@@ -138,19 +173,19 @@ class SqliteStore implements Store {
       .run(user.id, user.firstName, user.username ?? null, new Date().toISOString());
   }
 
-  getPlay(userId: number, date: string): PlayRow | null {
+  getPlay(userId: number, date: string, lang: LanguageCode = 'fa'): PlayRow | null {
     const row = this.db
-      .prepare('SELECT * FROM plays WHERE user_id = ? AND date = ?')
-      .get(userId, date) as Record<string, unknown> | undefined;
+      .prepare('SELECT * FROM plays WHERE user_id = ? AND date = ? AND lang = ?')
+      .get(userId, date, lang) as Record<string, unknown> | undefined;
     return row ? this.rowToPlay(row) : null;
   }
 
   savePlay(play: PlayRow): void {
     this.db
       .prepare(
-        `INSERT INTO plays (user_id, date, guesses, won, finished, hints, shared, chat_instance)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, date) DO UPDATE SET
+        `INSERT INTO plays (user_id, date, lang, guesses, won, finished, hints, shared, chat_instance)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, date, lang) DO UPDATE SET
            guesses = excluded.guesses, won = excluded.won,
            finished = excluded.finished, hints = excluded.hints,
            shared = excluded.shared, chat_instance = excluded.chat_instance`,
@@ -158,6 +193,7 @@ class SqliteStore implements Store {
       .run(
         play.userId,
         play.date,
+        play.lang ?? 'fa',
         JSON.stringify(play.guesses),
         play.won ? 1 : 0,
         play.finished ? 1 : 0,
@@ -174,23 +210,23 @@ class SqliteStore implements Store {
     return rows.map((r) => this.rowToPlay(r));
   }
 
-  getTodayPlays(date: string, chatInstance?: string | null): TodayPlayEntry[] {
+  getTodayPlays(date: string, chatInstance?: string | null, lang: LanguageCode = 'fa'): TodayPlayEntry[] {
     const rows = (
       chatInstance
         ? this.db
             .prepare(
               `SELECT p.user_id, u.first_name, u.username, p.guesses, p.won
                FROM plays p JOIN users u ON u.id = p.user_id
-               WHERE p.date = ? AND p.chat_instance = ?`,
+               WHERE p.date = ? AND p.lang = ? AND p.chat_instance = ?`,
             )
-            .all(date, chatInstance)
+            .all(date, lang, chatInstance)
         : this.db
             .prepare(
               `SELECT p.user_id, u.first_name, u.username, p.guesses, p.won
                FROM plays p JOIN users u ON u.id = p.user_id
-               WHERE p.date = ?`,
+               WHERE p.date = ? AND p.lang = ?`,
             )
-            .all(date)
+            .all(date, lang)
     ) as Array<Record<string, unknown>>;
     return rows.map((r) => ({
       userId: r.user_id as number,
@@ -275,14 +311,22 @@ class SqliteStore implements Store {
     return rows.map((r) => ({ chatId: r.chat_id as number, userId: r.user_id as number }));
   }
 
-  getRestoredDates(userId: number): string[] {
+  getRestoredDates(userId: number, lang: LanguageCode = 'fa'): string[] {
     const rows = this.db
       .prepare(
         `SELECT payload FROM purchases
          WHERE user_id = ? AND product = 'streak_restore' AND status = 'consumed'`,
       )
       .all(userId) as Array<Record<string, unknown>>;
-    return rows.map((r) => r.payload as string);
+    return rows
+      .map((r) => r.payload as string)
+      .filter((p) => {
+        // New restores store "YYYY-MM-DD:lang"; legacy ones store just the
+        // date and count as Persian ('fa').
+        const parts = p.split(':');
+        return parts.length === 1 ? lang === 'fa' : parts[1] === lang;
+      })
+      .map((p) => p.split(':')[0]);
   }
 
   close(): void {
@@ -293,6 +337,7 @@ class SqliteStore implements Store {
     return {
       userId: row.user_id as number,
       date: row.date as string,
+      lang: (row.lang as LanguageCode | undefined) ?? 'fa',
       guesses: JSON.parse(row.guesses as string) as GuessResult[],
       won: (row.won as number) === 1,
       finished: (row.finished as number) === 1,
@@ -335,6 +380,15 @@ class JsonStore implements Store {
     mkdirSync(dirname(file), { recursive: true });
     if (existsSync(file)) {
       this.data = JSON.parse(readFileSync(file, 'utf8')) as JsonData;
+      // Migration: plays stored before the i18n pass are keyed
+      // `userId:date` with no `lang` — they become Persian plays.
+      for (const [key, play] of Object.entries(this.data.plays)) {
+        if (key.split(':').length === 2) {
+          delete this.data.plays[key];
+          this.data.plays[`${key}:fa`] = { ...play, lang: 'fa' };
+        }
+      }
+      this.flush();
     } else {
       this.data = { users: {}, plays: {}, purchases: [], reminders: {}, nextPurchaseId: 1 };
       this.flush();
@@ -354,12 +408,15 @@ class JsonStore implements Store {
     this.flush();
   }
 
-  getPlay(userId: number, date: string): PlayRow | null {
-    return this.data.plays[`${userId}:${date}`] ?? null;
+  getPlay(userId: number, date: string, lang: LanguageCode = 'fa'): PlayRow | null {
+    return this.data.plays[`${userId}:${date}:${lang}`] ?? null;
   }
 
   savePlay(play: PlayRow): void {
-    this.data.plays[`${play.userId}:${play.date}`] = play;
+    this.data.plays[`${play.userId}:${play.date}:${play.lang ?? 'fa'}`] = {
+      ...play,
+      lang: play.lang ?? 'fa',
+    };
     this.flush();
   }
 
@@ -370,11 +427,13 @@ class JsonStore implements Store {
       .slice(0, limit);
   }
 
-  getTodayPlays(date: string, chatInstance?: string | null): TodayPlayEntry[] {
+  getTodayPlays(date: string, chatInstance?: string | null, lang: LanguageCode = 'fa'): TodayPlayEntry[] {
     return Object.values(this.data.plays)
       .filter(
         (p) =>
-          p.date === date && (chatInstance ? p.chatInstance === chatInstance : true),
+          p.date === date &&
+          (p.lang ?? 'fa') === lang &&
+          (chatInstance ? p.chatInstance === chatInstance : true),
       )
       .map((p) => {
         const u = this.data.users[String(p.userId)];
@@ -449,10 +508,15 @@ class JsonStore implements Store {
       .map(([chatId, v]) => ({ chatId: Number(chatId), userId: v.userId }));
   }
 
-  getRestoredDates(userId: number): string[] {
+  getRestoredDates(userId: number, lang: LanguageCode = 'fa'): string[] {
     return this.data.purchases
       .filter((p) => p.userId === userId && p.product === 'streak_restore' && p.status === 'consumed')
-      .map((p) => p.payload);
+      .map((p) => p.payload)
+      .filter((p) => {
+        const parts = p.split(':');
+        return parts.length === 1 ? lang === 'fa' : parts[1] === lang;
+      })
+      .map((p) => p.split(':')[0]);
   }
 
   close(): void {

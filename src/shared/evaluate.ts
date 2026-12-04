@@ -1,4 +1,5 @@
-import { lettersOf, normalizeFa } from './normalize.js';
+import { lettersOf, normalizeFa, normalizeWord } from './normalize.js';
+import type { LanguageCode } from './languages.js';
 import type { LetterState } from './types.js';
 
 /**
@@ -12,10 +13,18 @@ import type { LetterState } from './types.js';
  * Example: answer has one "ر" and the guess has two "ر": the first
  * (green, if in place) consumes it; the second is absent unless another
  * "ر" remains.
+ *
+ * `lang` selects the normalization (default 'fa'): a Spanish guess with
+ * accents ("árbol") evaluates in its canonical form ("arbol"), so the
+ * guess and the answer must go through the same per-language path.
  */
-export function evaluateGuess(rawGuess: string, rawAnswer: string): LetterState[] {
-  const guess = lettersOf(rawGuess);
-  const answer = lettersOf(rawAnswer);
+export function evaluateGuess(
+  rawGuess: string,
+  rawAnswer: string,
+  lang: LanguageCode = 'fa',
+): LetterState[] {
+  const guess = lettersOf(rawGuess, lang);
+  const answer = lettersOf(rawAnswer, lang);
   if (guess.length !== answer.length) {
     throw new Error(`guess length ${guess.length} != answer length ${answer.length}`);
   }
@@ -59,4 +68,4 @@ export function buildShareGrid(colorsPerGuess: LetterState[][]): string {
   return colorsPerGuess.map((row) => row.map((c) => map[c]).join('')).join('\n');
 }
 
-export { normalizeFa };
+export { normalizeFa, normalizeWord };
