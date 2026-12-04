@@ -102,7 +102,16 @@ export interface ThemesResponse {
 }
 
 export const api = {
-  today: (): Promise<TodayResponse> => request<TodayResponse>('/api/today'),
+  /**
+   * A bounded timeout keeps a stalled read from hanging the caller
+   * forever (Render free-tier cold start, flaky network). The initial
+   * load passes 60s to cover a cold start; the guess re-sync passes 30s
+   * because the guess itself already waited 60s.
+   */
+  today: (timeoutMs?: number): Promise<TodayResponse> =>
+    timeoutMs
+      ? request<TodayResponse>('/api/today', { timeoutMs })
+      : request<TodayResponse>('/api/today'),
 
   guess: (guess: string): Promise<GuessResponse> =>
     request<GuessResponse>('/api/guess', {

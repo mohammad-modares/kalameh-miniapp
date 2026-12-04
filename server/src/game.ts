@@ -96,7 +96,7 @@ export function statsFor(store: Store, userId: number): StatsResponse {
   };
 }
 
-export type GuessError = 'invalid_length' | 'not_in_dictionary' | 'game_over';
+export type GuessError = 'invalid_length' | 'not_in_dictionary' | 'game_over' | 'duplicate_guess';
 
 /** Validate + evaluate one guess against today's answer. Returns colors or an error. */
 export function submitGuess(
@@ -113,6 +113,11 @@ export function submitGuess(
   let play = store.getPlay(userId, today);
   if (!play) play = newPlay(userId, today, chatInstance);
   if (play.finished) return { error: 'game_over' };
+
+  // A word already submitted today must not burn a second attempt: the
+  // client re-submits when the first response was lost (timeout / dropped
+  // connection), and the re-sync then surfaces the original evaluation.
+  if (play.guesses.some((g) => g.guess === guess)) return { error: 'duplicate_guess' };
 
   const colors = evaluateGuess(guess, answerFor(today));
   play.guesses = [...play.guesses, { guess, colors }];

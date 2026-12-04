@@ -40,6 +40,70 @@ import type {
 const THEME_STORAGE_KEY = 'kalameh:theme';
 /** Safety net: an open invoice that never calls back stops blocking the UI. */
 const INVOICE_TIMEOUT_MS = 180_000;
+/** Bound for the guess re-sync: the guess itself already waited 60s. */
+const RESYNC_TIMEOUT_MS = 30_000;
+/** Bound for the initial load: covers a Render free-tier cold start (~50s). */
+const LOAD_TIMEOUT_MS = 60_000;
+
+/** In-progress draft, persisted so a reload restores it. */
+const DRAFT_STORAGE_KEY = 'kalameh:draft:v1';
+
+interface StoredDraft {
+  date: string;
+  slots: Array<string | null>;
+}
+
+function readStoredDraft(): StoredDraft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const { date, slots } = parsed as { date?: unknown; slots?: unknown };
+    if (typeof date !== 'string' || !Array.isArray(slots)) return null;
+    if (
+      !slots.every(
+        (s) => s === null || (typeof s === 'string' && FA_LETTERS.includes(s)),
+      )
+    ) {
+      return null;
+    }
+    return { date, slots: slots as Array<string | null> };
+  } catch {
+    return null;
+  }
+}
+
+function persistDraft(date: string, slots: Array<string | null>): void {
+  try {
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ date, slots }));
+  } catch {
+    /* Storage unavailable — the draft just won't survive a reload. */
+  }
+}
+
+/**
+ * Reconcile a stored draft with the server state for today: restore it
+ * into the current row while it is still playable, discard it when the
+ * date moved on, the game is over, the word is already submitted (e.g.
+ * the guess landed but its response was lost), or the stored shape is off.
+ */
+function slotsForToday(
+  date: string,
+  wordLength: number,
+  status: GameState['status'],
+  guesses: Array<{ guess: string }>,
+): Array<string | null> {
+  const empty = emptySlots(wordLength);
+  if (status !== 'playing') return empty;
+  const draft = readStoredDraft();
+  if (!draft || draft.date !== date) return empty;
+  if (draft.slots.length !== wordLength) return empty;
+  if (!draft.slots.some((s) => s !== null)) return empty;
+  const draftWord = draft.slots.map((s) => s ?? '').join('');
+  if (guesses.some((g) => g.guess === draftWord)) return empty;
+  return draft.slots;
+}
 
 function emptySlots(length: number): Array<string | null> {
   return Array.from({ length }, () => null);
@@ -82,6 +146,8 @@ export default function App(): React.ReactElement {
 
   const toastTimer = useRef<number | undefined>(undefined);
   const shakeTimer = useRef<number | undefined>(undefined);
+  /** Set once the first load succeeds; gates the visibility re-sync. */
+  const hasLoadedRef = useRef(false);
   const showGroup = useMemo(() => isGroupChat(), []);
 
   const activeTheme = useMemo(() => getTheme(themeId), [themeId]);
@@ -186,7 +252,9 @@ export default function App(): React.ReactElement {
     setNextWordAt(Date.now() + res.nextWordInMs);
     if (res.state) {
       setGame(res.state);
-      setSlots(emptySlots(res.state.wordLength));
+      setSlots(
+        slotsForToday(res.date, res.state.wordLength, res.state.status, res.state.guesses),
+      );
       let merged: Record<string, LetterState> = {};
       for (const g of res.state.guesses) {
         merged = mergeLetterStates(merged, g.guess, g.colors);
@@ -201,7 +269,7 @@ export default function App(): React.ReactElement {
         status: 'playing',
         hintsUsed: 0,
       });
-      setSlots(emptySlots(res.wordLength));
+      setSlots(slotsForToday(res.date, res.wordLength, 'playing', []));
       setLetterStates({});
     }
     setHint(null);
@@ -211,7 +279,8 @@ export default function App(): React.ReactElement {
     setLoading(true);
     setLoadError(null);
     try {
-      applyToday(await api.today());
+      applyToday(await api.today(LOAD_TIMEOUT_MS));
+      hasLoadedRef.current = true;
       void refreshStats();
       void refreshThemes();
       if (showGroup) void refreshLeaderboard();
@@ -230,6 +299,33 @@ export default function App(): React.ReactElement {
     initTelegramApp();
     void loadAll();
   }, [loadAll]);
+
+  // Persist the in-progress draft so a reload restores it; applyToday
+  // reconciles it with the server state on the next load.
+  useEffect(() => {
+    if (!game || !today) return;
+    persistDraft(today.date, slots);
+  }, [game, slots, today]);
+
+  // Telegram often resumes the Mini App without reloading the page (same
+  // WebView, stale React state). Re-sync silently when the app becomes
+  // visible again so a landed guess, a new day, or a cleared draft shows
+  // up instead of the stale board.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || !hasLoadedRef.current) return;
+      void (async () => {
+        try {
+          applyToday(await api.today(RESYNC_TIMEOUT_MS));
+          void refreshStats();
+        } catch {
+          /* Best-effort; the board keeps its current state. */
+        }
+      })();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [applyToday, refreshStats]);
 
   // ---- Guess flow ----
 
@@ -260,12 +356,28 @@ export default function App(): React.ReactElement {
         if (showGroup) void refreshLeaderboard();
       } else {
         hapticImpact('light');
+        // An all-absent guess is correct feedback, but five gray tiles
+        // read as "nothing happened" — say so explicitly.
+        if (res.colors.every((c) => c === 'absent')) {
+          showToast('هیچ‌یک از حروف در کلمه نیست');
+        }
       }
     } catch (err) {
       if (err instanceof ApiError && err.code === 'not_in_dictionary') {
         showToast('این کلمه در فرهنگ لغت نیست');
         triggerShake();
         hapticNotification('warning');
+      } else if (err instanceof ApiError && err.code === 'duplicate_guess') {
+        // The word is already recorded server-side (e.g. the first
+        // submit landed but its response was lost). Re-sync so the
+        // original evaluation shows up instead of burning an attempt.
+        try {
+          const res = await api.today(RESYNC_TIMEOUT_MS);
+          if (res.state) applyToday(res);
+        } catch {
+          /* Best-effort; the toast below still applies. */
+        }
+        showToast('این کلمه را قبلاً حدس زده‌ای');
       } else {
         // The outcome is unknown (timeout / network): the guess may still
         // have reached the server. Re-sync before telling the user to
@@ -273,7 +385,9 @@ export default function App(): React.ReactElement {
         // a second time and burning an extra attempt.
         let landed = false;
         try {
-          const res = await api.today();
+          // Bounded: an unbounded re-sync could lock the keyboard
+          // forever the same way the guess itself used to.
+          const res = await api.today(RESYNC_TIMEOUT_MS);
           landed = res.state?.guesses.some((g) => g.guess === word) ?? false;
           if (landed && res.state) {
             applyToday(res);

@@ -54,6 +54,21 @@ describe('game flow (store-backed)', () => {
     expect(submitGuess(store, 7, 'مدر', null)).toEqual({ error: 'invalid_length' });
   });
 
+  it('rejects a repeated guess without burning an attempt', () => {
+    const today = utcDateString();
+    const answer = answerFor(today);
+    const wrong = FA_SOLUTIONS.find((w) => w !== answer) ?? 'مدرسه';
+    const first = submitGuess(store, 7, wrong, null);
+    expect('colors' in first).toBe(true);
+    // The client re-submits when the first response was lost (timeout /
+    // dropped connection); the repeat must not cost a second attempt.
+    expect(submitGuess(store, 7, wrong, null)).toEqual({ error: 'duplicate_guess' });
+    expect(store.getPlay(7, today)?.guesses).toHaveLength(1);
+    // A different word still works after the duplicate rejection.
+    const second = submitGuess(store, 7, answer, null);
+    expect('state' in second).toBe(true);
+  });
+
   it('accepts a dictionary word, returns colors, and wins on the answer', () => {
     const today = utcDateString();
     const answer = answerFor(today);
