@@ -40,16 +40,35 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+async function request<T>(
+  path: string,
+  options?: RequestInit & { timeoutMs?: number },
+): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const initData = telegramInitData();
   if (initData) headers['x-telegram-init-data'] = initData;
 
+  const { timeoutMs, ...fetchOptions } = options ?? {};
+  // Bound how long a request may hang. Without this, a stalled guess
+  // (Render free-tier cold start, flaky network) leaves the app in `busy`
+  // forever: the whole keyboard stays disabled, delete does nothing, and
+  // the user gets no feedback and no way to retry. The timeout turns a
+  // hang into a normal error the caller can recover from.
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let signal = fetchOptions.signal;
+  if (timeoutMs) {
+    const controller = new AbortController();
+    timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    signal = controller.signal;
+  }
+
   let res: Response;
   try {
-    res = await fetch(API_BASE + path, { ...options, headers });
+    res = await fetch(API_BASE + path, { ...fetchOptions, headers, signal });
   } catch {
     throw new ApiError(0, 'network', 'خطا در اتصال به سرور');
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
 
   if (!res.ok) {
@@ -89,6 +108,9 @@ export const api = {
     request<GuessResponse>('/api/guess', {
       method: 'POST',
       body: JSON.stringify({ guess }),
+      // Covers a Render free-tier cold start (~50s) while still bounding
+      // the freeze: without this the keyboard stays locked indefinitely.
+      timeoutMs: 60_000,
     }),
 
   stats: (): Promise<StatsResponse> => request<StatsResponse>('/api/stats'),

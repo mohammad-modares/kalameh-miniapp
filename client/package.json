@@ -6,15 +6,18 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.28.0",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.0",
     "eslint": "^9.28.0",
     "eslint-plugin-react-hooks": "^6.0.0",
     "globals": "^16.0.0",
+    "jsdom": "^31.0.1",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.33.0",
-    "vite": "^7.0.0"
+    "vite": "^7.0.0",
+    "vitest": "^5.1.2"
   },
   "name": "kalameh-client",
   "private": true,
@@ -23,6 +26,7 @@
     "dev": "vite --port 5173",
     "lint": "eslint .",
     "preview": "vite preview --port 5173",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "type": "module",

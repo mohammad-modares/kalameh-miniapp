@@ -267,12 +267,35 @@ export default function App(): React.ReactElement {
         triggerShake();
         hapticNotification('warning');
       } else {
-        showToast('خطا در ارسال حدس — دوباره تلاش کنید');
+        // The outcome is unknown (timeout / network): the guess may still
+        // have reached the server. Re-sync before telling the user to
+        // retry, so a landed guess shows up instead of being submitted
+        // a second time and burning an extra attempt.
+        let landed = false;
+        try {
+          const res = await api.today();
+          landed = res.state?.guesses.some((g) => g.guess === word) ?? false;
+          if (landed && res.state) {
+            applyToday(res);
+            void refreshStats();
+            if (showGroup) void refreshLeaderboard();
+            if (res.state.status === 'won') {
+              hapticNotification('success');
+              showToast('🎉 آفرین! حدس زدی');
+            } else if (res.state.status === 'lost') {
+              hapticNotification('error');
+              showToast('این بار نشد — فردا دوباره تلاش کن');
+            }
+          }
+        } catch {
+          /* Re-sync is best-effort; the error toast below still applies. */
+        }
+        if (!landed) showToast('خطا در ارسال حدس — دوباره تلاش کنید');
       }
     } finally {
       setBusy(false);
     }
-  }, [busy, game, refreshLeaderboard, refreshStats, showGroup, showToast, slots, triggerShake, wordLength]);
+  }, [applyToday, busy, game, refreshLeaderboard, refreshStats, showGroup, showToast, slots, triggerShake, wordLength]);
 
   const onLetter = useCallback(
     (letter: string) => {
@@ -556,6 +579,7 @@ export default function App(): React.ReactElement {
               onEnter={() => void submitGuess()}
               onBackspace={onBackspace}
               disabled={game.status !== 'playing' || busy}
+              submitting={busy}
             />
 
             {stats && (

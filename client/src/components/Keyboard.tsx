@@ -7,6 +7,8 @@ interface KeyboardProps {
   onEnter: () => void;
   onBackspace: () => void;
   disabled: boolean;
+  /** A guess is in flight: the submit key shows a sending state. */
+  submitting?: boolean;
 }
 
 /** Keyboard rows follow the FA_LETTERS order from shared/normalize.ts. */
@@ -22,6 +24,7 @@ export default function Keyboard({
   onEnter,
   onBackspace,
   disabled,
+  submitting = false,
 }: KeyboardProps): React.ReactElement {
   return (
     <div className="keyboard" aria-label="صفحه‌کلید فارسی">
@@ -35,7 +38,7 @@ export default function Keyboard({
               disabled={disabled}
               aria-label="ثبت حدس"
             >
-              ثبت
+              {submitting ? '…' : 'ثبت'}
             </button>
           )}
           {row.map((letter) => {
