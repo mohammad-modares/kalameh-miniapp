@@ -16,6 +16,7 @@ import {
   type LanguageCode,
 } from '../../src/shared/languages.js';
 import { telegramLanguageCode } from './lib/telegram';
+import type { ThemeDef } from '../../src/shared/types.js';
 
 export const LANG_STORAGE_KEY = 'kalameh:lang';
 
@@ -43,6 +44,7 @@ export interface UiStrings {
   shareButton: string;
   shareCopied: string;
   shareAttempts: string;
+  attemptCounter: string;
   submit: string;
   submitLabel: string;
   letterKeyLabel: string;
@@ -112,6 +114,7 @@ const FA: UiStrings = {
   shareButton: '📤 اشتراک‌گذاری نتیجه',
   shareCopied: 'متن اشتراک‌گذاری کپی شد 📋',
   shareAttempts: '{n} از {m}',
+  attemptCounter: 'تلاش {n} از {m}',
   submit: 'ثبت',
   submitLabel: 'ثبت حدس',
   backspaceLabel: 'پاک کردن حرف',
@@ -182,6 +185,7 @@ const AR: UiStrings = {
   shareButton: '📤 مشاركة النتيجة',
   shareCopied: 'تم نسخ نص المشاركة 📋',
   shareAttempts: '{n} من {m}',
+  attemptCounter: 'المحاولة {n} من {m}',
   submit: 'إرسال',
   submitLabel: 'إرسال التخمين',
   backspaceLabel: 'حذف حرف',
@@ -252,6 +256,7 @@ const TR: UiStrings = {
   shareButton: '📤 Sonucu paylaş',
   shareCopied: 'Paylaşım metni kopyalandı 📋',
   shareAttempts: '{n}/{m} deneme',
+  attemptCounter: 'Deneme {n}/{m}',
   submit: 'Gönder',
   submitLabel: 'Tahmini gönder',
   backspaceLabel: 'Harfi sil',
@@ -322,6 +327,7 @@ const ES: UiStrings = {
   shareButton: '📤 Compartir resultado',
   shareCopied: 'Texto para compartir copiado 📋',
   shareAttempts: '{n} de {m}',
+  attemptCounter: 'Intento {n} de {m}',
   submit: 'Enviar',
   submitLabel: 'Enviar intento',
   backspaceLabel: 'Borrar letra',
@@ -392,6 +398,7 @@ const EN: UiStrings = {
   shareButton: '📤 Share result',
   shareCopied: 'Share text copied 📋',
   shareAttempts: '{n} of {m}',
+  attemptCounter: 'Attempt {n} of {m}',
   submit: 'Enter',
   submitLabel: 'Submit guess',
   backspaceLabel: 'Delete letter',
@@ -474,4 +481,59 @@ export function persistLanguage(lang: LanguageCode): void {
   } catch {
     /* Storage unavailable — the choice just won't survive a reload. */
   }
+}
+
+/**
+ * Localized display names for the 6 theme packs. The server sends
+ * Persian-only names (nameFa) plus an English name, so non-Persian
+ * users would otherwise see Persian theme names in the picker.
+ */
+export const THEME_NAMES: Record<string, Record<LanguageCode, string>> = {
+  default: {
+    fa: 'پیش‌فرض',
+    ar: 'افتراضي',
+    tr: 'Varsayılan',
+    es: 'Predeterminado',
+    en: 'Default',
+  },
+  light: {
+    fa: 'روشن',
+    ar: 'فاتح',
+    tr: 'Açık',
+    es: 'Claro',
+    en: 'Light',
+  },
+  ocean: {
+    fa: 'اقیانوس',
+    ar: 'محيط',
+    tr: 'Okyanus',
+    es: 'Océano',
+    en: 'Ocean',
+  },
+  forest: {
+    fa: 'جنگل',
+    ar: 'غابة',
+    tr: 'Orman',
+    es: 'Bosque',
+    en: 'Forest',
+  },
+  sunset: {
+    fa: 'غروب',
+    ar: 'غروب',
+    tr: 'Gün batımı',
+    es: 'Atardecer',
+    en: 'Sunset',
+  },
+  midnight: {
+    fa: 'نیمه‌شب',
+    ar: 'منتصف الليل',
+    tr: 'Gece yarısı',
+    es: 'Medianoche',
+    en: 'Midnight',
+  },
+};
+
+/** Theme display name in the UI language; falls back to the server's names. */
+export function themeDisplayName(theme: ThemeDef, lang: LanguageCode): string {
+  return THEME_NAMES[theme.id]?.[lang] ?? theme.name ?? theme.nameFa;
 }

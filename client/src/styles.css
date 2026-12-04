@@ -99,16 +99,29 @@ button:disabled {
   color: var(--muted);
 }
 
-.gear-btn {
+.gear-btn,
+.help-btn {
   background: none;
   border: none;
   font-size: 22px;
   padding: 6px;
   line-height: 1;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--text);
 }
 
-.header-spacer {
-  width: 34px;
+.help-btn {
+  font-weight: 800;
+}
+
+/* ---- Attempt counter ---- */
+
+.attempt-counter {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
 }
 
 /* ---- Stats bar ---- */
@@ -150,7 +163,8 @@ button:disabled {
   color: #fff;
   border: none;
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 10px;
+  min-height: 44px;
   font-size: 14px;
   font-weight: 700;
 }
@@ -172,6 +186,12 @@ button:disabled {
 
 .board-row.shake {
   animation: shake 0.5s ease;
+}
+
+/* The row being typed in: its empty tiles get a brighter border so the
+   player always sees where the next letter lands. */
+.board-row-current .tile-empty {
+  border-color: var(--muted);
 }
 
 .tile {
@@ -293,7 +313,106 @@ button:disabled {
   }
 }
 
-/* ---- Actions (hint / share) ---- */
+/* ---- End screen (win / lose) ---- */
+
+.end-screen {
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.end-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.end-streak {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.end-share {
+  width: 100%;
+  min-height: 48px;
+}
+
+/* ---- How-to overlay ---- */
+
+.howto-intro {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.howto-examples {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.howto-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.howto-tiles {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.howto-tiles .howto-tile {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  border: 2px solid var(--absent);
+  border-radius: 4px;
+  color: var(--text);
+  user-select: none;
+}
+
+.howto-tile-correct,
+.howto-tile-present,
+.howto-tile-absent {
+  color: #fff;
+  border-color: transparent;
+}
+
+.howto-tile-correct {
+  background: var(--correct);
+}
+
+.howto-tile-present {
+  background: var(--present);
+}
+
+.howto-tile-absent {
+  background: var(--absent);
+}
+
+.howto-label {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.howto-close-btn {
+  width: 100%;
+  min-height: 48px;
+}
 
 .actions {
   display: flex;
@@ -304,7 +423,8 @@ button:disabled {
   flex: 1;
   border: none;
   border-radius: 8px;
-  padding: 10px 8px;
+  padding: 12px 8px;
+  min-height: 48px;
   font-size: 14px;
   font-weight: 700;
 }
@@ -318,6 +438,12 @@ button:disabled {
 .share-btn {
   background: var(--accent);
   color: #fff;
+}
+
+.retry-btn {
+  background: var(--present);
+  color: #fff;
+  border: 1px solid var(--present);
 }
 
 /* ---- Keyboard ---- */
@@ -338,7 +464,7 @@ button:disabled {
 .key {
   flex: 1 1 0;
   min-width: 0;
-  height: 56px;
+  height: 60px;
   border: none;
   border-radius: 6px;
   background: var(--key-bg);
@@ -520,6 +646,8 @@ button:disabled {
   color: var(--text);
   font-size: 18px;
   padding: 4px 8px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .theme-list {
@@ -588,6 +716,7 @@ button:disabled {
   border: none;
   border-radius: 8px;
   padding: 8px 12px;
+  min-height: 44px;
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
@@ -655,7 +784,7 @@ button:disabled {
   }
 
   .key {
-    height: 50px;
+    height: 54px;
     font-size: 16px;
   }
 }

@@ -81,7 +81,10 @@ export default function Board({
     }
 
     rows.push(
-      <div key={r} className={`board-row${isCurrentRow && shake ? ' shake' : ''}`}>
+      <div
+        key={r}
+        className={`board-row${isCurrentRow ? ' board-row-current' : ''}${isCurrentRow && shake ? ' shake' : ''}`}
+      >
         {tiles}
       </div>,
     );

@@ -3,6 +3,8 @@ import type { CSSProperties } from 'react';
 import { api, ApiError } from './api';
 import type { HintResponse } from './api';
 import Board from './components/Board';
+import EndScreen from './components/EndScreen';
+import HowTo from './components/HowTo';
 import Keyboard from './components/Keyboard';
 import Leaderboard from './components/Leaderboard';
 import StatsBar from './components/StatsBar';
@@ -55,6 +57,21 @@ const LOAD_TIMEOUT_MS = 60_000;
 
 /** In-progress draft, persisted so a reload restores it. */
 const DRAFT_STORAGE_KEY = 'kalameh:draft:v1';
+
+/** Languages the how-to overlay has been dismissed for (one entry per lang). */
+const HOWTO_STORAGE_KEY = 'kalameh:howto:v1';
+
+function readHowtoDismissed(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(HOWTO_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
 
 interface StoredDraft {
   date: string;
@@ -171,6 +188,9 @@ export default function App(): React.ReactElement {
   const [busy, setBusy] = useState(false);
   const [purchasing, setPurchasing] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [howtoOpen, setHowtoOpen] = useState(false);
+  /** A guess send failed (timeout/network) and the word did not land: offer a visible retry. */
+  const [retryAvailable, setRetryAvailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -285,6 +305,8 @@ export default function App(): React.ReactElement {
   const applyToday = useCallback(
     (res: TodayResponse, forLang: LanguageCode) => {
       setToday(res);
+      // A fresh server state supersedes a failed send: no retry pending.
+      setRetryAvailable(false);
       setNextWordAt(Date.now() + res.nextWordInMs);
       if (res.state) {
         setGame(res.state);
@@ -359,6 +381,24 @@ export default function App(): React.ReactElement {
     [lang],
   );
 
+  const dismissHowto = useCallback(() => {
+    setHowtoOpen(false);
+    try {
+      const dismissed = readHowtoDismissed();
+      dismissed[lang] = true;
+      localStorage.setItem(HOWTO_STORAGE_KEY, JSON.stringify(dismissed));
+    } catch {
+      /* Storage unavailable — the overlay just shows again next visit. */
+    }
+  }, [lang]);
+
+  // First visit per language: show the how-to overlay once the game
+  // has loaded, until the user dismisses it for that language.
+  useEffect(() => {
+    if (loading || loadError || !game) return;
+    if (!readHowtoDismissed()[lang]) setHowtoOpen(true);
+  }, [loading, loadError, game, lang]);
+
   // Persist the in-progress draft so a reload restores it; applyToday
   // reconciles it with the server state on the next load.
   useEffect(() => {
@@ -390,6 +430,7 @@ export default function App(): React.ReactElement {
 
   const submitGuess = useCallback(async () => {
     if (!game || game.status !== 'playing' || busy) return;
+    setRetryAvailable(false);
     const word = slots.map((s) => s ?? '').join('');
     if (!isValidWord(word, lang, wordLength)) {
       showToast(fmt(s.lengthToast, { n: toDigits(wordLength, lang) }));
@@ -467,7 +508,12 @@ export default function App(): React.ReactElement {
         } catch {
           /* Re-sync is best-effort; the error toast below still applies. */
         }
-        if (!landed) showToast(s.sendError);
+        if (!landed) {
+          showToast(s.sendError);
+          // The word is still in the row: offer a visible retry instead
+          // of leaving the user with only a toast.
+          setRetryAvailable(true);
+        }
       }
     } finally {
       setBusy(false);
@@ -477,6 +523,8 @@ export default function App(): React.ReactElement {
   const onLetter = useCallback(
     (letter: string) => {
       if (!game || game.status !== 'playing' || busy) return;
+      // The word changed: a pending retry for the old send no longer applies.
+      setRetryAvailable(false);
       setSlots((prev) => {
         const idx = prev.findIndex((s, i) => s === null && i !== lockedPos);
         if (idx === -1) return prev;
@@ -491,6 +539,8 @@ export default function App(): React.ReactElement {
 
   const onBackspace = useCallback(() => {
     if (!game || game.status !== 'playing' || busy) return;
+    // The word changed: a pending retry for the old send no longer applies.
+    setRetryAvailable(false);
     setSlots((prev) => {
       for (let i = prev.length - 1; i >= 0; i--) {
         if (prev[i] !== null && i !== lockedPos) {
@@ -697,7 +747,14 @@ export default function App(): React.ReactElement {
           <h1>{s.title}</h1>
           {today && <span className="header-date">{formatDate(today.date, lang)}</span>}
         </div>
-        <span className="header-spacer" aria-hidden="true" />
+        <button
+          type="button"
+          className="help-btn"
+          onClick={() => setHowtoOpen(true)}
+          aria-label={s.howToTitle}
+        >
+          ?
+        </button>
       </header>
 
       {loading ? (
@@ -729,6 +786,22 @@ export default function App(): React.ReactElement {
               lang={lang}
             />
 
+            <div
+              className="attempt-counter"
+              data-testid="attempt-counter"
+              aria-live="polite"
+            >
+              {fmt(s.attemptCounter, {
+                n: toDigits(
+                  game.status === 'playing'
+                    ? game.guesses.length + 1
+                    : game.guesses.length,
+                  lang,
+                ),
+                m: toDigits(maxAttempts, lang),
+              })}
+            </div>
+
             <Board
               guesses={game.guesses}
               currentSlots={slots}
@@ -742,6 +815,16 @@ export default function App(): React.ReactElement {
               lang={lang}
             />
 
+            {game.status !== 'playing' && (
+              <EndScreen
+                status={game.status}
+                streak={stats?.currentStreak ?? null}
+                strings={s}
+                lang={lang}
+                onShare={() => void onShare()}
+              />
+            )}
+
             <div className="actions">
               <button
                 type="button"
@@ -753,9 +836,14 @@ export default function App(): React.ReactElement {
                   ? s.paying
                   : fmt(s.hintButton, { n: toDigits(PRICES.hint, lang) })}
               </button>
-              {game.status !== 'playing' && (
-                <button type="button" className="action-btn share-btn" onClick={() => void onShare()}>
-                  {s.shareButton}
+              {retryAvailable && game.status === 'playing' && (
+                <button
+                  type="button"
+                  className="action-btn retry-btn"
+                  data-testid="retry-guess"
+                  onClick={() => void submitGuess()}
+                >
+                  {s.retry}
                 </button>
               )}
             </div>
@@ -814,6 +902,13 @@ export default function App(): React.ReactElement {
         strings={s}
         lang={lang}
         onLanguageChange={changeLanguage}
+      />
+
+      <HowTo
+        open={howtoOpen}
+        onClose={dismissHowto}
+        strings={s}
+        lang={lang}
       />
 
       {toast && (

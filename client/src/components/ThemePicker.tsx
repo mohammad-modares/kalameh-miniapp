@@ -1,4 +1,4 @@
-import { fmt, type UiStrings } from '../i18n';
+import { fmt, themeDisplayName, type UiStrings } from '../i18n';
 import { toDigits } from '../lib/format';
 import { LANGUAGES, type LanguageCode } from '../../../src/shared/languages.js';
 import type { ThemeDef } from '../../../src/shared/types.js';
@@ -81,7 +81,7 @@ export default function ThemePicker({
                   <span style={{ background: theme.colors.accent }} />
                 </div>
                 <div className="theme-info">
-                  <span className="theme-name">{theme.nameFa}</span>
+                  <span className="theme-name">{themeDisplayName(theme, lang)}</span>
                   <span className="theme-price">
                     {theme.free
                       ? strings.themeFree
