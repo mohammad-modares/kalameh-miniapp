@@ -13,6 +13,7 @@
  * the header is omitted and the server's DEV_BYPASS_AUTH flag decides.
  */
 import { telegramInitData } from './lib/telegram';
+import type { LanguageCode } from '../../src/shared/languages.js';
 import type {
   GameState,
   GuessResponse,
@@ -66,7 +67,9 @@ async function request<T>(
   try {
     res = await fetch(API_BASE + path, { ...fetchOptions, headers, signal });
   } catch {
-    throw new ApiError(0, 'network', 'خطا در اتصال به سرور');
+    // User-facing text comes from the caller's localized strings via
+    // err.code === 'network'; no message is hardcoded here.
+    throw new ApiError(0, 'network');
   } finally {
     if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
@@ -107,22 +110,27 @@ export const api = {
    * forever (Render free-tier cold start, flaky network). The initial
    * load passes 60s to cover a cold start; the guess re-sync passes 30s
    * because the guess itself already waited 60s.
+   *
+   * `lang` is sent on every language-scoped call (today/guess/stats):
+   * the daily word, dictionary and stats are per language server-side.
+   * Until the server reads it, the extra query/body field is ignored.
    */
-  today: (timeoutMs?: number): Promise<TodayResponse> =>
+  today: (lang: LanguageCode, timeoutMs?: number): Promise<TodayResponse> =>
     timeoutMs
-      ? request<TodayResponse>('/api/today', { timeoutMs })
-      : request<TodayResponse>('/api/today'),
+      ? request<TodayResponse>(`/api/today?lang=${lang}`, { timeoutMs })
+      : request<TodayResponse>(`/api/today?lang=${lang}`),
 
-  guess: (guess: string): Promise<GuessResponse> =>
+  guess: (guess: string, lang: LanguageCode): Promise<GuessResponse> =>
     request<GuessResponse>('/api/guess', {
       method: 'POST',
-      body: JSON.stringify({ guess }),
+      body: JSON.stringify({ guess, lang }),
       // Covers a Render free-tier cold start (~50s) while still bounding
       // the freeze: without this the keyboard stays locked indefinitely.
       timeoutMs: 60_000,
     }),
 
-  stats: (): Promise<StatsResponse> => request<StatsResponse>('/api/stats'),
+  stats: (lang: LanguageCode): Promise<StatsResponse> =>
+    request<StatsResponse>(`/api/stats?lang=${lang}`),
 
   leaderboard: (chatId?: string): Promise<LeaderboardResponse> =>
     request<LeaderboardResponse>(

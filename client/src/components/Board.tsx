@@ -1,5 +1,7 @@
 import type { CSSProperties } from 'react';
+import type { UiStrings } from '../i18n';
 import { lettersOf } from '../lib/game-utils';
+import type { LanguageCode } from '../../../src/shared/languages.js';
 import type { GameStatus, GuessResult, LetterState } from '../../../src/shared/types.js';
 
 export interface Hint {
@@ -18,6 +20,8 @@ interface BoardProps {
   answer?: string;
   /** Toggled to re-trigger the shake animation on the current row. */
   shake: boolean;
+  strings: UiStrings;
+  lang: LanguageCode;
 }
 
 type TileKind = LetterState | 'filled' | 'empty' | 'hint';
@@ -35,6 +39,8 @@ export default function Board({
   status,
   answer,
   shake,
+  strings,
+  lang,
 }: BoardProps): React.ReactElement {
   const rows: React.ReactElement[] = [];
 
@@ -50,7 +56,7 @@ export default function Board({
 
       if (submitted) {
         kind = submitted.colors[c];
-        letter = lettersOf(submitted.guess)[c] ?? '';
+        letter = lettersOf(submitted.guess, lang)[c] ?? '';
         revealed = true;
       } else if (isCurrentRow) {
         if (hint && hint.position === c) {
@@ -82,11 +88,11 @@ export default function Board({
   }
 
   return (
-    <div className="board" role="grid" aria-label="صفحه‌ی بازی">
+    <div className="board" role="grid" aria-label={strings.boardLabel}>
       {rows}
       {status !== 'playing' && answer && (
         <p className="answer-line">
-          {status === 'won' ? '🎉 آفرین! کلمه‌ی امروز: ' : 'کلمه‌ی امروز: '}
+          {status === 'won' ? strings.answerWon : strings.answerLost}
           <strong>{answer}</strong>
         </p>
       )}

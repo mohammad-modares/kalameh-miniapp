@@ -43,9 +43,9 @@ function mockFetch(calls: FetchCall[]): void {
       const body = typeof init?.body === 'string' ? init.body : undefined;
       calls.push({ url, method, body });
       let payload: unknown = {};
-      if (url.endsWith('/api/today')) payload = TODAY;
-      else if (url.endsWith('/api/stats')) payload = STATS;
-      else if (url.endsWith('/api/themes')) payload = THEMES;
+      if (url.startsWith('/api/today')) payload = TODAY;
+      else if (url.startsWith('/api/stats')) payload = STATS;
+      else if (url.startsWith('/api/themes')) payload = THEMES;
       else if (url.endsWith('/api/guess')) {
         const guess = (JSON.parse(body ?? '{}') as { guess?: string }).guess ?? '';
         payload = {
@@ -187,11 +187,11 @@ function mockFetchWith(
       const method = init?.method ?? 'GET';
       const body = typeof init?.body === 'string' ? init.body : undefined;
       calls.push({ url, method, body });
-      if (url.endsWith('/api/today')) {
+      if (url.startsWith('/api/today')) {
         return jsonResponse(handlers.today ? handlers.today() : TODAY);
       }
-      if (url.endsWith('/api/stats')) return jsonResponse(STATS);
-      if (url.endsWith('/api/themes')) return jsonResponse(THEMES);
+      if (url.startsWith('/api/stats')) return jsonResponse(STATS);
+      if (url.startsWith('/api/themes')) return jsonResponse(THEMES);
       if (url.endsWith('/api/guess')) {
         const guess = (JSON.parse(body ?? '{}') as { guess?: string }).guess ?? '';
         const r = handlers.guess
@@ -387,18 +387,18 @@ describe('bounded re-sync after a hung guess', () => {
           method: init?.method ?? 'GET',
           body: typeof init?.body === 'string' ? init.body : undefined,
         });
-        if (url.endsWith('/api/today') && ++todayCalls === 1) {
+        if (url.startsWith('/api/today') && ++todayCalls === 1) {
           return jsonResponse(TODAY);
         }
-        if (url.endsWith('/api/guess') || url.endsWith('/api/today')) {
+        if (url.endsWith('/api/guess') || url.startsWith('/api/today')) {
           return new Promise((_resolve, reject) => {
             init?.signal?.addEventListener('abort', () => {
               reject(new DOMException('The operation was aborted', 'AbortError'));
             });
           });
         }
-        if (url.endsWith('/api/stats')) return jsonResponse(STATS);
-        if (url.endsWith('/api/themes')) return jsonResponse(THEMES);
+        if (url.startsWith('/api/stats')) return jsonResponse(STATS);
+        if (url.startsWith('/api/themes')) return jsonResponse(THEMES);
         return jsonResponse({});
       },
     ) as typeof fetch;
@@ -427,7 +427,7 @@ describe('bounded re-sync after a hung guess', () => {
       ).toBe(false);
       expect(calls.filter((c) => c.url.endsWith('/api/guess'))).toHaveLength(1);
       expect(
-        calls.filter((c) => c.url.endsWith('/api/today')),
+        calls.filter((c) => c.url.startsWith('/api/today')),
       ).toHaveLength(2);
     } finally {
       unmount();
@@ -453,9 +453,9 @@ function mockFetchHanging(
         });
       }
       let payload: unknown = {};
-      if (url.endsWith('/api/today')) payload = todayImpl();
-      else if (url.endsWith('/api/stats')) payload = STATS;
-      else if (url.endsWith('/api/themes')) payload = THEMES;
+      if (url.startsWith('/api/today')) payload = todayImpl();
+      else if (url.startsWith('/api/stats')) payload = STATS;
+      else if (url.startsWith('/api/themes')) payload = THEMES;
       return new Response(JSON.stringify(payload), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

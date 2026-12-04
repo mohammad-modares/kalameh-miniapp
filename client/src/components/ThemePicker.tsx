@@ -1,4 +1,6 @@
-import { toFaDigits } from '../lib/format';
+import { fmt, type UiStrings } from '../i18n';
+import { toDigits } from '../lib/format';
+import { LANGUAGES, type LanguageCode } from '../../../src/shared/languages.js';
 import type { ThemeDef } from '../../../src/shared/types.js';
 
 interface ThemePickerProps {
@@ -10,6 +12,9 @@ interface ThemePickerProps {
   onApply: (id: string) => void;
   onPurchase: (id: string) => void;
   onClose: () => void;
+  strings: UiStrings;
+  lang: LanguageCode;
+  onLanguageChange: (lang: LanguageCode) => void;
 }
 
 export default function ThemePicker({
@@ -21,6 +26,9 @@ export default function ThemePicker({
   onApply,
   onPurchase,
   onClose,
+  strings,
+  lang,
+  onLanguageChange,
 }: ThemePickerProps): React.ReactElement | null {
   if (!open) return null;
 
@@ -29,15 +37,36 @@ export default function ThemePicker({
       <div
         className="modal"
         role="dialog"
-        aria-label="انتخاب تم"
+        aria-label={strings.themesTitle}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h2>تم‌ها</h2>
-          <button type="button" className="modal-close" onClick={onClose} aria-label="بستن">
+          <h2>{strings.themesTitle}</h2>
+          <button
+            type="button"
+            className="modal-close"
+            onClick={onClose}
+            aria-label={strings.closeLabel}
+          >
             ✕
           </button>
         </div>
+        <section className="language-section" aria-label={strings.languageLabel}>
+          <h3>{strings.languageLabel}</h3>
+          <div className="language-list">
+            {LANGUAGES.map((l) => (
+              <button
+                key={l.code}
+                type="button"
+                className={`language-btn${l.code === lang ? ' language-active' : ''}`}
+                onClick={() => onLanguageChange(l.code)}
+                aria-pressed={l.code === lang}
+              >
+                {l.name}
+              </button>
+            ))}
+          </div>
+        </section>
         <ul className="theme-list">
           {themes.map((theme) => {
             const isOwned = theme.free || owned.includes(theme.id);
@@ -54,18 +83,22 @@ export default function ThemePicker({
                 <div className="theme-info">
                   <span className="theme-name">{theme.nameFa}</span>
                   <span className="theme-price">
-                    {theme.free ? 'رایگان' : `${toFaDigits(theme.priceStars)} ستاره`}
+                    {theme.free
+                      ? strings.themeFree
+                      : fmt(strings.themeStars, {
+                          n: toDigits(theme.priceStars, lang),
+                        })}
                   </span>
                 </div>
                 {isActive ? (
-                  <span className="theme-badge">فعال ✓</span>
+                  <span className="theme-badge">{strings.themeActive}</span>
                 ) : isOwned ? (
                   <button
                     type="button"
                     className="theme-btn"
                     onClick={() => onApply(theme.id)}
                   >
-                    انتخاب
+                    {strings.themeSelect}
                   </button>
                 ) : (
                   <button
@@ -75,17 +108,17 @@ export default function ThemePicker({
                     disabled={isPurchasing}
                   >
                     {isPurchasing
-                      ? 'در حال پرداخت…'
-                      : `خرید — ${toFaDigits(theme.priceStars)} ⭐`}
+                      ? strings.paying
+                      : fmt(strings.themeBuy, {
+                          n: toDigits(theme.priceStars, lang),
+                        })}
                   </button>
                 )}
               </li>
             );
           })}
         </ul>
-        <p className="modal-note">
-          تم‌های پولی با ستاره‌های تلگرام خریده می‌شوند؛ تم‌های رایگان فوراً اعمال می‌شوند.
-        </p>
+        <p className="modal-note">{strings.themeNote}</p>
       </div>
     </div>
   );

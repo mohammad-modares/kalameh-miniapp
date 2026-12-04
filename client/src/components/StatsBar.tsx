@@ -1,4 +1,6 @@
-import { formatCountdown, toFaDigits } from '../lib/format';
+import { fmt, type UiStrings } from '../i18n';
+import { formatCountdown, toDigits } from '../lib/format';
+import type { LanguageCode } from '../../../src/shared/languages.js';
 import { PRICES } from '../../../src/shared/pricing.js';
 import type { StatsResponse } from '../../../src/shared/types.js';
 
@@ -7,6 +9,8 @@ interface StatsBarProps {
   countdownMs: number;
   onRestoreStreak: () => void;
   restoring: boolean;
+  strings: UiStrings;
+  lang: LanguageCode;
 }
 
 export default function StatsBar({
@@ -14,30 +18,32 @@ export default function StatsBar({
   countdownMs,
   onRestoreStreak,
   restoring,
+  strings,
+  lang,
 }: StatsBarProps): React.ReactElement {
   const showRestore = stats !== null && stats.currentStreak === 0 && stats.maxStreak > 0;
 
   return (
-    <section className="stats-bar" aria-label="آمار">
+    <section className="stats-bar" aria-label={strings.statsLabel}>
       <div className="stat">
         <span className="stat-value">
-          {stats ? `🔥 ${toFaDigits(stats.currentStreak)}` : '—'}
+          {stats ? `🔥 ${toDigits(stats.currentStreak, lang)}` : '—'}
         </span>
-        <span className="stat-label">رکورد روزها</span>
+        <span className="stat-label">{strings.streakLabel}</span>
       </div>
       <div className="stat">
-        <span className="stat-value">{stats ? toFaDigits(stats.played) : '—'}</span>
-        <span className="stat-label">بازی‌ها</span>
+        <span className="stat-value">{stats ? toDigits(stats.played, lang) : '—'}</span>
+        <span className="stat-label">{strings.playedLabel}</span>
       </div>
       <div className="stat">
         <span className="stat-value">
-          {stats ? `${toFaDigits(stats.winPct)}٪` : '—'}
+          {stats ? `${toDigits(stats.winPct, lang)}${strings.percentSign}` : '—'}
         </span>
-        <span className="stat-label">برد</span>
+        <span className="stat-label">{strings.winLabel}</span>
       </div>
       <div className="stat">
-        <span className="stat-value">⏳ {formatCountdown(countdownMs)}</span>
-        <span className="stat-label">کلمه‌ی بعد</span>
+        <span className="stat-value">⏳ {formatCountdown(countdownMs, lang)}</span>
+        <span className="stat-label">{strings.nextWordLabel}</span>
       </div>
       {showRestore && (
         <button
@@ -47,8 +53,10 @@ export default function StatsBar({
           disabled={restoring}
         >
           {restoring
-            ? 'در حال پرداخت…'
-            : `بازگردانی رکورد — ${toFaDigits(PRICES.streak_restore)} ستاره`}
+            ? strings.paying
+            : fmt(strings.restoreStreak, {
+                n: toDigits(PRICES.streak_restore, lang),
+              })}
         </button>
       )}
     </section>

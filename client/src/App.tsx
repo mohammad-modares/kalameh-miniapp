@@ -7,12 +7,14 @@ import Keyboard from './components/Keyboard';
 import Leaderboard from './components/Leaderboard';
 import StatsBar from './components/StatsBar';
 import ThemePicker from './components/ThemePicker';
-import { formatFaDate, toFaDigits } from './lib/format';
+import { fmt, persistLanguage, resolveInitialLanguage, STRINGS } from './i18n';
+import { formatDate, toDigits } from './lib/format';
 import {
   buildShareGrid,
-  FA_LETTERS,
-  isValidPersianWord,
+  isValidWord,
+  lettersFor,
   mergeLetterStates,
+  normalizeWord,
 } from './lib/game-utils';
 import {
   applyTelegramThemeColors,
@@ -25,6 +27,12 @@ import {
   tg,
 } from './lib/telegram';
 import { msUntilNextWord } from '../../src/shared/daily.js';
+import { KEYBOARD_ROWS } from '../../src/shared/keyboards.js';
+import {
+  isSupportedLanguage,
+  languageDef,
+  type LanguageCode,
+} from '../../src/shared/languages.js';
 import { PRICES } from '../../src/shared/pricing.js';
 import { getTheme, THEMES } from '../../src/shared/themes.js';
 import type {
@@ -50,6 +58,8 @@ const DRAFT_STORAGE_KEY = 'kalameh:draft:v1';
 
 interface StoredDraft {
   date: string;
+  /** Language the draft was typed in; absent for drafts stored before i18n. */
+  lang?: LanguageCode;
   slots: Array<string | null>;
 }
 
@@ -59,24 +69,38 @@ function readStoredDraft(): StoredDraft | null {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
-    const { date, slots } = parsed as { date?: unknown; slots?: unknown };
+    const {
+      date,
+      lang,
+      slots,
+    } = parsed as { date?: unknown; lang?: unknown; slots?: unknown };
     if (typeof date !== 'string' || !Array.isArray(slots)) return null;
+    const draftLang: LanguageCode | undefined =
+      typeof lang === 'string' && isSupportedLanguage(lang) ? lang : undefined;
+    const letters = lettersFor(draftLang ?? 'fa');
     if (
       !slots.every(
-        (s) => s === null || (typeof s === 'string' && FA_LETTERS.includes(s)),
+        (s) => s === null || (typeof s === 'string' && letters.includes(s)),
       )
     ) {
       return null;
     }
-    return { date, slots: slots as Array<string | null> };
+    return { date, lang: draftLang, slots: slots as Array<string | null> };
   } catch {
     return null;
   }
 }
 
-function persistDraft(date: string, slots: Array<string | null>): void {
+function persistDraft(
+  date: string,
+  slots: Array<string | null>,
+  lang: LanguageCode,
+): void {
   try {
-    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ date, slots }));
+    localStorage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({ date, lang, slots }),
+    );
   } catch {
     /* Storage unavailable — the draft just won't survive a reload. */
   }
@@ -85,23 +109,31 @@ function persistDraft(date: string, slots: Array<string | null>): void {
 /**
  * Reconcile a stored draft with the server state for today: restore it
  * into the current row while it is still playable, discard it when the
- * date moved on, the game is over, the word is already submitted (e.g.
- * the guess landed but its response was lost), or the stored shape is off.
+ * date moved on, the language changed, the game is over, the word is
+ * already submitted (e.g. the guess landed but its response was lost),
+ * or the stored shape is off. The draft word is normalized before the
+ * submitted check because the server stores the canonical form.
  */
 function slotsForToday(
   date: string,
   wordLength: number,
   status: GameState['status'],
   guesses: Array<{ guess: string }>,
+  lang: LanguageCode,
 ): Array<string | null> {
   const empty = emptySlots(wordLength);
   if (status !== 'playing') return empty;
   const draft = readStoredDraft();
   if (!draft || draft.date !== date) return empty;
+  if (draft.lang && draft.lang !== lang) return empty;
   if (draft.slots.length !== wordLength) return empty;
   if (!draft.slots.some((s) => s !== null)) return empty;
   const draftWord = draft.slots.map((s) => s ?? '').join('');
-  if (guesses.some((g) => g.guess === draftWord)) return empty;
+  if (
+    guesses.some((g) => g.guess === normalizeWord(draftWord, lang))
+  ) {
+    return empty;
+  }
   return draft.slots;
 }
 
@@ -120,6 +152,7 @@ function readStoredTheme(): string {
 }
 
 export default function App(): React.ReactElement {
+  const [lang, setLang] = useState<LanguageCode>(resolveInitialLanguage);
   const [themeId, setThemeId] = useState<string>(readStoredTheme);
   const [today, setToday] = useState<TodayResponse | null>(null);
   const [game, setGame] = useState<GameState | null>(null);
@@ -150,6 +183,8 @@ export default function App(): React.ReactElement {
   const hasLoadedRef = useRef(false);
   const showGroup = useMemo(() => isGroupChat(), []);
 
+  const s = STRINGS[lang];
+  const langDef = languageDef(lang);
   const activeTheme = useMemo(() => getTheme(themeId), [themeId]);
   const wordLength = game?.wordLength ?? 5;
   const maxAttempts = game?.maxAttempts ?? 6;
@@ -212,9 +247,9 @@ export default function App(): React.ReactElement {
     }
   }, []);
 
-  const refreshStats = useCallback(async () => {
+  const refreshStats = useCallback(async (forLang: LanguageCode) => {
     try {
-      setStats(await api.stats());
+      setStats(await api.stats(forLang));
     } catch {
       /* Stats are best-effort; the board still works without them. */
     }
@@ -247,65 +282,89 @@ export default function App(): React.ReactElement {
     }
   }, []);
 
-  const applyToday = useCallback((res: TodayResponse) => {
-    setToday(res);
-    setNextWordAt(Date.now() + res.nextWordInMs);
-    if (res.state) {
-      setGame(res.state);
-      setSlots(
-        slotsForToday(res.date, res.state.wordLength, res.state.status, res.state.guesses),
-      );
-      let merged: Record<string, LetterState> = {};
-      for (const g of res.state.guesses) {
-        merged = mergeLetterStates(merged, g.guess, g.colors);
+  const applyToday = useCallback(
+    (res: TodayResponse, forLang: LanguageCode) => {
+      setToday(res);
+      setNextWordAt(Date.now() + res.nextWordInMs);
+      if (res.state) {
+        setGame(res.state);
+        setSlots(
+          slotsForToday(
+            res.date,
+            res.state.wordLength,
+            res.state.status,
+            res.state.guesses,
+            forLang,
+          ),
+        );
+        let merged: Record<string, LetterState> = {};
+        for (const g of res.state.guesses) {
+          merged = mergeLetterStates(merged, g.guess, g.colors);
+        }
+        setLetterStates(merged);
+      } else {
+        setGame({
+          date: res.date,
+          wordLength: res.wordLength,
+          maxAttempts: res.maxAttempts,
+          guesses: [],
+          status: 'playing',
+          hintsUsed: 0,
+        });
+        setSlots(slotsForToday(res.date, res.wordLength, 'playing', [], forLang));
+        setLetterStates({});
       }
-      setLetterStates(merged);
-    } else {
-      setGame({
-        date: res.date,
-        wordLength: res.wordLength,
-        maxAttempts: res.maxAttempts,
-        guesses: [],
-        status: 'playing',
-        hintsUsed: 0,
-      });
-      setSlots(slotsForToday(res.date, res.wordLength, 'playing', []));
-      setLetterStates({});
-    }
-    setHint(null);
-  }, []);
+      setHint(null);
+    },
+    [],
+  );
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      applyToday(await api.today(LOAD_TIMEOUT_MS));
-      hasLoadedRef.current = true;
-      void refreshStats();
-      void refreshThemes();
-      if (showGroup) void refreshLeaderboard();
-    } catch (err) {
-      setLoadError(
-        err instanceof ApiError && err.code === 'network'
-          ? 'به سرور وصل نشد — اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.'
-          : 'خطا در بارگذاری بازی — دوباره تلاش کنید.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [applyToday, refreshLeaderboard, refreshStats, refreshThemes, showGroup]);
+  const loadAll = useCallback(
+    async (forLang: LanguageCode) => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        applyToday(await api.today(forLang, LOAD_TIMEOUT_MS), forLang);
+        hasLoadedRef.current = true;
+        void refreshStats(forLang);
+        void refreshThemes();
+        if (showGroup) void refreshLeaderboard();
+      } catch (err) {
+        const strings = STRINGS[forLang];
+        setLoadError(
+          err instanceof ApiError && err.code === 'network'
+            ? strings.loadErrorNetwork
+            : strings.loadErrorGeneric,
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applyToday, refreshLeaderboard, refreshStats, refreshThemes, showGroup],
+  );
 
+  // First load, and a reload whenever the language changes: the daily
+  // word, dictionary and stats are all per language.
   useEffect(() => {
     initTelegramApp();
-    void loadAll();
-  }, [loadAll]);
+    void loadAll(lang);
+  }, [loadAll, lang]);
+
+  const changeLanguage = useCallback(
+    (next: LanguageCode) => {
+      if (next === lang) return;
+      persistLanguage(next);
+      setLang(next);
+    },
+    [lang],
+  );
 
   // Persist the in-progress draft so a reload restores it; applyToday
   // reconciles it with the server state on the next load.
   useEffect(() => {
     if (!game || !today) return;
-    persistDraft(today.date, slots);
-  }, [game, slots, today]);
+    persistDraft(today.date, slots, lang);
+  }, [game, slots, today, lang]);
 
   // Telegram often resumes the Mini App without reloading the page (same
   // WebView, stale React state). Re-sync silently when the app becomes
@@ -316,8 +375,8 @@ export default function App(): React.ReactElement {
       if (document.visibilityState !== 'visible' || !hasLoadedRef.current) return;
       void (async () => {
         try {
-          applyToday(await api.today(RESYNC_TIMEOUT_MS));
-          void refreshStats();
+          applyToday(await api.today(lang, RESYNC_TIMEOUT_MS), lang);
+          void refreshStats(lang);
         } catch {
           /* Best-effort; the board keeps its current state. */
         }
@@ -325,46 +384,46 @@ export default function App(): React.ReactElement {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [applyToday, refreshStats]);
+  }, [applyToday, refreshStats, lang]);
 
   // ---- Guess flow ----
 
   const submitGuess = useCallback(async () => {
     if (!game || game.status !== 'playing' || busy) return;
     const word = slots.map((s) => s ?? '').join('');
-    if (!isValidPersianWord(word, wordLength)) {
-      showToast(`کلمه باید ${toFaDigits(wordLength)} حرف باشد`);
+    if (!isValidWord(word, lang, wordLength)) {
+      showToast(fmt(s.lengthToast, { n: toDigits(wordLength, lang) }));
       triggerShake();
       return;
     }
     setBusy(true);
     try {
-      const res = await api.guess(word);
+      const res = await api.guess(word, lang);
       setGame(res.state);
       setLetterStates((prev) => mergeLetterStates(prev, word, res.colors));
       setSlots(emptySlots(wordLength));
       setHint(null);
       if (res.state.status === 'won') {
         hapticNotification('success');
-        showToast('🎉 آفرین! حدس زدی');
-        void refreshStats();
+        showToast(s.wonToast);
+        void refreshStats(lang);
         if (showGroup) void refreshLeaderboard();
       } else if (res.state.status === 'lost') {
         hapticNotification('error');
-        showToast('این بار نشد — فردا دوباره تلاش کن');
-        void refreshStats();
+        showToast(s.lostToast);
+        void refreshStats(lang);
         if (showGroup) void refreshLeaderboard();
       } else {
         hapticImpact('light');
         // An all-absent guess is correct feedback, but five gray tiles
         // read as "nothing happened" — say so explicitly.
         if (res.colors.every((c) => c === 'absent')) {
-          showToast('هیچ‌یک از حروف در کلمه نیست');
+          showToast(s.allAbsentToast);
         }
       }
     } catch (err) {
       if (err instanceof ApiError && err.code === 'not_in_dictionary') {
-        showToast('این کلمه در فرهنگ لغت نیست');
+        showToast(s.notInDictionary);
         triggerShake();
         hapticNotification('warning');
       } else if (err instanceof ApiError && err.code === 'duplicate_guess') {
@@ -372,12 +431,12 @@ export default function App(): React.ReactElement {
         // submit landed but its response was lost). Re-sync so the
         // original evaluation shows up instead of burning an attempt.
         try {
-          const res = await api.today(RESYNC_TIMEOUT_MS);
-          if (res.state) applyToday(res);
+          const res = await api.today(lang, RESYNC_TIMEOUT_MS);
+          if (res.state) applyToday(res, lang);
         } catch {
           /* Best-effort; the toast below still applies. */
         }
-        showToast('این کلمه را قبلاً حدس زده‌ای');
+        showToast(s.duplicateToast);
       } else {
         // The outcome is unknown (timeout / network): the guess may still
         // have reached the server. Re-sync before telling the user to
@@ -387,29 +446,33 @@ export default function App(): React.ReactElement {
         try {
           // Bounded: an unbounded re-sync could lock the keyboard
           // forever the same way the guess itself used to.
-          const res = await api.today(RESYNC_TIMEOUT_MS);
-          landed = res.state?.guesses.some((g) => g.guess === word) ?? false;
+          const res = await api.today(lang, RESYNC_TIMEOUT_MS);
+          // The server stores the canonical form; compare normalized.
+          landed =
+            res.state?.guesses.some(
+              (g) => g.guess === normalizeWord(word, lang),
+            ) ?? false;
           if (landed && res.state) {
-            applyToday(res);
-            void refreshStats();
+            applyToday(res, lang);
+            void refreshStats(lang);
             if (showGroup) void refreshLeaderboard();
             if (res.state.status === 'won') {
               hapticNotification('success');
-              showToast('🎉 آفرین! حدس زدی');
+              showToast(s.wonToast);
             } else if (res.state.status === 'lost') {
               hapticNotification('error');
-              showToast('این بار نشد — فردا دوباره تلاش کن');
+              showToast(s.lostToast);
             }
           }
         } catch {
           /* Re-sync is best-effort; the error toast below still applies. */
         }
-        if (!landed) showToast('خطا در ارسال حدس — دوباره تلاش کنید');
+        if (!landed) showToast(s.sendError);
       }
     } finally {
       setBusy(false);
     }
-  }, [applyToday, busy, game, refreshLeaderboard, refreshStats, showGroup, showToast, slots, triggerShake, wordLength]);
+  }, [applyToday, busy, game, lang, refreshLeaderboard, refreshStats, s, showGroup, showToast, slots, triggerShake, wordLength]);
 
   const onLetter = useCallback(
     (letter: string) => {
@@ -448,13 +511,13 @@ export default function App(): React.ReactElement {
         void submitGuess();
       } else if (e.key === 'Backspace') {
         onBackspace();
-      } else if (FA_LETTERS.includes(e.key)) {
+      } else if (lettersFor(lang).includes(e.key)) {
         onLetter(e.key);
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [onBackspace, onLetter, submitGuess]);
+  }, [onBackspace, onLetter, submitGuess, lang]);
 
   // ---- Stars purchases (hint / streak restore / theme) ----
 
@@ -498,7 +561,7 @@ export default function App(): React.ReactElement {
   const purchaseFlow = useCallback(
     async (product: ProductId, themeIdArg?: string): Promise<boolean> => {
       if (!isTelegram()) {
-        showToast('پرداخت با ستاره فقط داخل تلگرام ممکن است');
+        showToast(s.starsOnly);
         return false;
       }
       const key = themeIdArg ? `${product}:${themeIdArg}` : product;
@@ -507,63 +570,63 @@ export default function App(): React.ReactElement {
         const { invoiceLink } = await api.purchase(product, themeIdArg);
         const paid = await waitForInvoice(invoiceLink);
         if (!paid) {
-          showToast('پرداخت کامل نشد');
+          showToast(s.paymentIncomplete);
           return false;
         }
         hapticNotification('success');
         if (product === 'hint') {
           try {
             applyHint(await api.hint());
-            showToast('💡 یک حرف آشکار شد');
+            showToast(s.hintRevealed);
           } catch {
-            showToast('راهنما در دسترس نیست — دوباره تلاش کنید');
+            showToast(s.hintUnavailable);
           }
         } else if (product === 'streak_restore') {
           try {
             await api.streakRestore();
-            await refreshStats();
-            showToast('🔥 رکورد شما بازگردانده شد');
+            await refreshStats(lang);
+            showToast(s.streakRestored);
           } catch {
-            showToast('بازگردانی رکورد انجام نشد');
+            showToast(s.streakRestoreFailed);
           }
         } else if (product === 'theme' && themeIdArg) {
           await refreshThemes();
           applyTheme(themeIdArg);
-          showToast('🎨 تم فعال شد');
+          showToast(s.themeActivated);
         }
         return true;
       } catch (err) {
         showToast(
           err instanceof ApiError && err.code === 'network'
-            ? 'خطا در اتصال به سرور'
-            : 'خطا در ایجاد پرداخت',
+            ? s.networkError
+            : s.paymentError,
         );
         return false;
       } finally {
         setPurchasing(null);
       }
     },
-    [applyHint, applyTheme, refreshStats, refreshThemes, showToast, waitForInvoice],
+    [applyHint, applyTheme, lang, refreshStats, refreshThemes, s, showToast, waitForInvoice],
   );
 
   const onHint = useCallback(async () => {
     if (!game || game.status !== 'playing' || busy) return;
     if (hint) {
-      showToast('راهنما قبلاً نمایش داده شده است');
+      showToast(s.hintAlreadyShown);
       return;
     }
     try {
       applyHint(await api.hint());
-      showToast('💡 یک حرف آشکار شد');
+      showToast(s.hintRevealed);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'no_hint_available') {
         // No paid hint banked — start the Stars purchase flow.
         await purchaseFlow('hint');
       } else {
-        showToast('خطا در دریافت راهنما — دوباره تلاش کنید');
+        showToast(s.hintError);
       }
     }
-  }, [applyHint, busy, game, hint, purchaseFlow, showToast]);
+  }, [applyHint, busy, game, hint, purchaseFlow, s, showToast]);
 
   const onRestoreStreak = useCallback(() => {
     void purchaseFlow('streak_restore');
@@ -575,10 +638,18 @@ export default function App(): React.ReactElement {
     if (!game || game.status === 'playing') return;
     const grid = buildShareGrid(game.guesses.map((g) => g.colors));
     const attempts =
-      game.status === 'won' ? toFaDigits(game.guesses.length) : '✕';
+      game.status === 'won'
+        ? fmt(s.shareAttempts, {
+            n: toDigits(game.guesses.length, lang),
+            m: toDigits(game.maxAttempts, lang),
+          })
+        : fmt(s.shareAttempts, {
+            n: '✕',
+            m: toDigits(game.maxAttempts, lang),
+          });
     const text =
-      `کلمه‌ی روز\n📅 ${formatFaDate(game.date)}\n` +
-      `${attempts} از ${toFaDigits(game.maxAttempts)}\n\n${grid}`;
+      `${s.title}\n📅 ${formatDate(game.date, lang)}\n` +
+      `${attempts}\n\n${grid}`;
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -593,13 +664,13 @@ export default function App(): React.ReactElement {
       }
       ta.remove();
     }
-    showToast('متن اشتراک‌گذاری کپی شد 📋');
+    showToast(s.shareCopied);
     try {
       await api.share();
     } catch {
       /* Share tracking is best-effort. */
     }
-  }, [game, showToast]);
+  }, [game, lang, s, showToast]);
 
   // ---- Render ----
 
@@ -608,11 +679,9 @@ export default function App(): React.ReactElement {
     : 1;
 
   return (
-    <div className="app" style={themeVars}>
+    <div className="app" style={themeVars} dir={langDef.dir} lang={langDef.bcp47}>
       {!isTelegram() && (
-        <div className="preview-banner">
-          خارج از تلگرام — حالت پیش‌نمایش؛ برای بازی کامل، از داخل تلگرام باز کنید.
-        </div>
+        <div className="preview-banner">{s.previewBanner}</div>
       )}
 
       <header className="header">
@@ -620,19 +689,19 @@ export default function App(): React.ReactElement {
           type="button"
           className="gear-btn"
           onClick={() => setSettingsOpen(true)}
-          aria-label="تنظیمات و تم‌ها"
+          aria-label={s.settingsLabel}
         >
           ⚙️
         </button>
         <div className="header-title">
-          <h1>کلمه‌ی روز</h1>
-          {today && <span className="header-date">{formatFaDate(today.date)}</span>}
+          <h1>{s.title}</h1>
+          {today && <span className="header-date">{formatDate(today.date, lang)}</span>}
         </div>
         <span className="header-spacer" aria-hidden="true" />
       </header>
 
       {loading ? (
-        <div className="board skeleton" aria-label="در حال بارگذاری">
+        <div className="board skeleton" aria-label={s.loadingLabel}>
           {Array.from({ length: 6 }, (_, r) => (
             <div key={r} className="board-row">
               {Array.from({ length: 5 }, (_, c) => (
@@ -644,8 +713,8 @@ export default function App(): React.ReactElement {
       ) : loadError ? (
         <div className="error-panel" role="alert">
           <p>{loadError}</p>
-          <button type="button" onClick={() => void loadAll()}>
-            تلاش دوباره
+          <button type="button" onClick={() => void loadAll(lang)}>
+            {s.retry}
           </button>
         </div>
       ) : (
@@ -656,6 +725,8 @@ export default function App(): React.ReactElement {
               countdownMs={countdownMs}
               onRestoreStreak={onRestoreStreak}
               restoring={purchasing === 'streak_restore'}
+              strings={s}
+              lang={lang}
             />
 
             <Board
@@ -667,6 +738,8 @@ export default function App(): React.ReactElement {
               status={game.status}
               answer={game.answer}
               shake={shake}
+              strings={s}
+              lang={lang}
             />
 
             <div className="actions">
@@ -677,17 +750,19 @@ export default function App(): React.ReactElement {
                 disabled={game.status !== 'playing' || hint !== null || busy}
               >
                 {purchasing === 'hint'
-                  ? 'در حال پرداخت…'
-                  : `💡 راهنما — ${toFaDigits(PRICES.hint)} ستاره`}
+                  ? s.paying
+                  : fmt(s.hintButton, { n: toDigits(PRICES.hint, lang) })}
               </button>
               {game.status !== 'playing' && (
                 <button type="button" className="action-btn share-btn" onClick={() => void onShare()}>
-                  📤 اشتراک‌گذاری نتیجه
+                  {s.shareButton}
                 </button>
               )}
             </div>
 
             <Keyboard
+              rows={KEYBOARD_ROWS[lang]}
+              strings={s}
               letterStates={letterStates}
               onLetter={onLetter}
               onEnter={() => void submitGuess()}
@@ -697,17 +772,17 @@ export default function App(): React.ReactElement {
             />
 
             {stats && (
-              <section className="distribution" aria-label="توزیع بردها">
-                <h2>توزیع بردها</h2>
+              <section className="distribution" aria-label={s.distributionTitle}>
+                <h2>{s.distributionTitle}</h2>
                 <div className="dist-rows">
                   {[1, 2, 3, 4, 5, 6].map((n) => {
                     const count = stats.distribution[n] ?? 0;
                     const width = count > 0 ? Math.max(8, (count / maxDist) * 100) : 2;
                     return (
                       <div key={n} className="dist-row">
-                        <span className="dist-label">{toFaDigits(n)}</span>
+                        <span className="dist-label">{toDigits(n, lang)}</span>
                         <div className="dist-bar" style={{ width: `${width}%` }}>
-                          {toFaDigits(count)}
+                          {toDigits(count, lang)}
                         </div>
                       </div>
                     );
@@ -717,7 +792,7 @@ export default function App(): React.ReactElement {
             )}
 
             {showGroup && (
-              <Leaderboard data={leaderboard} loading={leaderboardLoading} />
+              <Leaderboard data={leaderboard} loading={leaderboardLoading} strings={s} lang={lang} />
             )}
           </>
         )
@@ -736,6 +811,9 @@ export default function App(): React.ReactElement {
         onApply={applyTheme}
         onPurchase={(id) => void purchaseFlow('theme', id)}
         onClose={() => setSettingsOpen(false)}
+        strings={s}
+        lang={lang}
+        onLanguageChange={changeLanguage}
       />
 
       {toast && (

@@ -20,6 +20,11 @@ export function telegramInitData(): string {
   return WebApp.initData ?? '';
 }
 
+/** BCP-47 language code Telegram reports for this user (e.g. 'en', 'es-ES'). */
+export function telegramLanguageCode(): string | undefined {
+  return WebApp.initDataUnsafe?.user?.language_code;
+}
+
 export function chatType(): string | undefined {
   return WebApp.initDataUnsafe?.chat_type;
 }
