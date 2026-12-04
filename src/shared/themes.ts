@@ -1,0 +1,126 @@
+import type { ThemeDef } from './types.js';
+
+/**
+ * Theme packs. The first three are free; the rest are Stars purchases.
+ * A theme only changes colors — never gameplay.
+ */
+export const THEMES: ThemeDef[] = [
+  {
+    id: 'default',
+    nameFa: 'پیش‌فرض',
+    name: 'Default',
+    priceStars: 0,
+    free: true,
+    colors: {
+      background: '#121213',
+      surface: '#1f1f22',
+      text: '#f5f5f4',
+      muted: '#9a9a9e',
+      accent: '#538d4e',
+      correct: '#538d4e',
+      present: '#b59f3b',
+      absent: '#3a3a3c',
+      keyBg: '#818384',
+      keyText: '#ffffff',
+    },
+  },
+  {
+    id: 'light',
+    nameFa: 'روشن',
+    name: 'Light',
+    priceStars: 0,
+    free: true,
+    colors: {
+      background: '#f8f8f5',
+      surface: '#ffffff',
+      text: '#1a1a1a',
+      muted: '#787c7e',
+      accent: '#538d4e',
+      correct: '#6aaa64',
+      present: '#c9b458',
+      absent: '#d3d6da',
+      keyBg: '#d3d6da',
+      keyText: '#1a1a1a',
+    },
+  },
+  {
+    id: 'ocean',
+    nameFa: 'اقیانوس',
+    name: 'Ocean',
+    priceStars: 0,
+    free: true,
+    colors: {
+      background: '#0b1d2a',
+      surface: '#123043',
+      text: '#e8f4f8',
+      muted: '#7fa3b3',
+      accent: '#2e86ab',
+      correct: '#2e86ab',
+      present: '#e0a458',
+      absent: '#264653',
+      keyBg: '#4a6b7c',
+      keyText: '#ffffff',
+    },
+  },
+  {
+    id: 'forest',
+    nameFa: 'جنگل',
+    name: 'Forest',
+    priceStars: 25,
+    free: false,
+    colors: {
+      background: '#0e1f14',
+      surface: '#16301f',
+      text: '#eef7ee',
+      muted: '#8fb996',
+      accent: '#4c9a5b',
+      correct: '#4c9a5b',
+      present: '#d4a017',
+      absent: '#2c4a34',
+      keyBg: '#3d6b48',
+      keyText: '#ffffff',
+    },
+  },
+  {
+    id: 'sunset',
+    nameFa: 'غروب',
+    name: 'Sunset',
+    priceStars: 25,
+    free: false,
+    colors: {
+      background: '#241019',
+      surface: '#3a1c28',
+      text: '#fdf0e7',
+      muted: '#c08a97',
+      accent: '#d96c47',
+      correct: '#d96c47',
+      present: '#e8b44a',
+      absent: '#4d2a38',
+      keyBg: '#6e3b4a',
+      keyText: '#ffffff',
+    },
+  },
+  {
+    id: 'midnight',
+    nameFa: 'نیمه‌شب',
+    name: 'Midnight',
+    priceStars: 25,
+    free: false,
+    colors: {
+      background: '#0a0a1f',
+      surface: '#181838',
+      text: '#e6e6ff',
+      muted: '#8a8ab0',
+      accent: '#7b61ff',
+      correct: '#7b61ff',
+      present: '#e0a458',
+      absent: '#2a2a4a',
+      keyBg: '#4a4a72',
+      keyText: '#ffffff',
+    },
+  },
+];
+
+export function getTheme(id: string): ThemeDef {
+  return THEMES.find((t) => t.id === id) ?? THEMES[0];
+}

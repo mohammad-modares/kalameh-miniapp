@@ -1,0 +1,158 @@
+import { dailyWord, msUntilNextWord, utcDateString, utcYesterdayString } from '../../src/shared/daily.js';
+import { evaluateGuess } from '../../src/shared/evaluate.js';
+import { isValidGuess, WORD_LISTS } from '../../src/shared/words/index.js';
+import { lettersOf, normalizeFa } from '../../src/shared/normalize.js';
+import type { GameState, GuessResult, StatsResponse } from '../../src/shared/types.js';
+import type { PlayRow, Store } from './store.js';
+
+export const WORD_LENGTH = 5;
+export const MAX_ATTEMPTS = 6;
+export const LANGUAGE = 'fa';
+
+export function answerFor(date: string): string {
+  return dailyWord(date, WORD_LISTS[LANGUAGE].solutions);
+}
+
+/** Previous UTC date (YYYY-MM-DD). */
+export function prevDate(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+export function newPlay(userId: number, date: string, chatInstance: string | null): PlayRow {
+  return {
+    userId,
+    date,
+    guesses: [],
+    won: false,
+    finished: false,
+    hints: [],
+    shared: false,
+    chatInstance,
+  };
+}
+
+export function playToState(play: PlayRow): GameState {
+  const state: GameState = {
+    date: play.date,
+    wordLength: WORD_LENGTH,
+    maxAttempts: MAX_ATTEMPTS,
+    guesses: play.guesses,
+    status: play.finished ? (play.won ? 'won' : 'lost') : 'playing',
+    hintsUsed: play.hints.length,
+  };
+  // The answer is revealed ONLY once the game is over.
+  if (play.finished) state.answer = answerFor(play.date);
+  return state;
+}
+
+/** Dates the user has "won" (real wins + paid streak restores). */
+export function wonDates(store: Store, userId: number): Set<string> {
+  const won = new Set<string>();
+  for (const p of store.getPlays(userId)) {
+    if (p.won) won.add(p.date);
+  }
+  for (const d of store.getRestoredDates(userId)) won.add(d);
+  return won;
+}
+
+export function currentStreak(store: Store, userId: number, today: string = utcDateString()): number {
+  const won = wonDates(store, userId);
+  let streak = 0;
+  let d = won.has(today) ? today : utcYesterdayString(new Date(`${today}T00:00:00Z`));
+  while (won.has(d)) {
+    streak++;
+    d = prevDate(d);
+  }
+  return streak;
+}
+
+export function maxStreak(store: Store, userId: number): number {
+  const won = [...wonDates(store, userId)].sort();
+  let best = 0;
+  let run = 0;
+  let prev: string | null = null;
+  for (const d of won) {
+    run = prev !== null && prevDate(d) === prev ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = d;
+  }
+  return best;
+}
+
+export function statsFor(store: Store, userId: number): StatsResponse {
+  const plays = store.getPlays(userId).filter((p) => p.guesses.length > 0);
+  const wins = plays.filter((p) => p.won);
+  const distribution: Record<number, number> = {};
+  for (const p of wins) distribution[p.guesses.length] = (distribution[p.guesses.length] ?? 0) + 1;
+  return {
+    played: plays.length,
+    wins: wins.length,
+    winPct: plays.length === 0 ? 0 : Math.round((wins.length / plays.length) * 100),
+    currentStreak: currentStreak(store, userId),
+    maxStreak: maxStreak(store, userId),
+    distribution,
+  };
+}
+
+export type GuessError = 'invalid_length' | 'not_in_dictionary' | 'game_over';
+
+/** Validate + evaluate one guess against today's answer. Returns colors or an error. */
+export function submitGuess(
+  store: Store,
+  userId: number,
+  rawGuess: string,
+  chatInstance: string | null,
+  today: string = utcDateString(),
+): { colors: GuessResult['colors']; state: GameState } | { error: GuessError } {
+  const guess = normalizeFa(rawGuess);
+  if (lettersOf(guess).length !== WORD_LENGTH) return { error: 'invalid_length' };
+  if (!isValidGuess(guess, LANGUAGE)) return { error: 'not_in_dictionary' };
+
+  let play = store.getPlay(userId, today);
+  if (!play) play = newPlay(userId, today, chatInstance);
+  if (play.finished) return { error: 'game_over' };
+
+  const colors = evaluateGuess(guess, answerFor(today));
+  play.guesses = [...play.guesses, { guess, colors }];
+  if (colors.every((c) => c === 'correct')) {
+    play.won = true;
+    play.finished = true;
+  } else if (play.guesses.length >= MAX_ATTEMPTS) {
+    play.finished = true;
+  }
+  store.savePlay(play);
+  return { colors, state: playToState(play) };
+}
+
+/**
+ * Pick the next hint letter: the leftmost position that is neither already
+ * green in a previous guess nor already hinted. Returns null when nothing
+ * is left to reveal (should not happen mid-game).
+ */
+export function nextHint(play: PlayRow): { letter: string; position: number } | null {
+  const answer = lettersOf(answerFor(play.date));
+  const knownCorrect = new Set<number>();
+  for (const g of play.guesses) {
+    lettersOf(g.guess).forEach((ch, i) => {
+      if (g.colors[i] === 'correct') knownCorrect.add(i);
+    });
+  }
+  for (let i = 0; i < answer.length; i++) {
+    if (!knownCorrect.has(i) && !play.hints.includes(i)) {
+      return { letter: answer[i], position: i };
+    }
+  }
+  return null;
+}
+
+/** Can the user restore the streak today? (yesterday missed, day before won) */
+export function restorable(store: Store, userId: number, today: string = utcDateString()): boolean {
+  const won = wonDates(store, userId);
+  const yesterday = utcYesterdayString(new Date(`${today}T00:00:00Z`));
+  const dayBefore = prevDate(yesterday);
+  return !won.has(yesterday) && won.has(dayBefore);
+}
+
+export { msUntilNextWord };

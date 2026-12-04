@@ -1,0 +1,661 @@
+/* Kalameh — کلمه‌ی روز. Hand-styled, mobile-first, RTL.
+   Colors come from the active theme via CSS variables set on .app
+   (see App.tsx `themeVars`). No component library. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg, #121213);
+  color: var(--text, #f5f5f4);
+  font-family:
+    Tahoma, 'Segoe UI', system-ui, -apple-system, 'Noto Sans Arabic', sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.app {
+  --bg: #121213;
+  --surface: #1f1f22;
+  --text: #f5f5f4;
+  --muted: #9a9a9e;
+  --accent: #538d4e;
+  --correct: #538d4e;
+  --present: #b59f3b;
+  --absent: #3a3a3c;
+  --key-bg: #818384;
+  --key-text: #ffffff;
+
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(8px + env(safe-area-inset-top)) 12px
+    calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---- Preview banner (opened outside Telegram) ---- */
+
+.preview-banner {
+  background: var(--surface);
+  border: 1px solid var(--present);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--text);
+}
+
+/* ---- Header ---- */
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--absent);
+}
+
+.header-title {
+  text-align: center;
+}
+
+.header-title h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.header-date {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gear-btn {
+  background: none;
+  border: none;
+  font-size: 22px;
+  padding: 6px;
+  line-height: 1;
+}
+
+.header-spacer {
+  width: 34px;
+}
+
+/* ---- Stats bar ---- */
+
+.stats-bar {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 10px 8px;
+}
+
+.stat {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.stat-value {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stat-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.restore-btn {
+  flex: 1 1 100%;
+  margin-top: 4px;
+  background: var(--present);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* ---- Board ---- */
+
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 0;
+}
+
+.board-row {
+  display: flex;
+  gap: 6px;
+}
+
+.board-row.shake {
+  animation: shake 0.5s ease;
+}
+
+.tile {
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  border: 2px solid var(--absent);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  user-select: none;
+}
+
+.tile-filled {
+  border-color: var(--muted);
+  animation: pop 0.12s ease;
+}
+
+.tile-hint {
+  border-color: var(--correct);
+  background: var(--correct);
+  color: #fff;
+  outline: 2px dashed var(--correct);
+  outline-offset: 2px;
+}
+
+.tile-correct,
+.tile-present,
+.tile-absent {
+  color: #fff;
+  border-color: transparent;
+}
+
+.tile-correct {
+  background: var(--correct);
+}
+
+.tile-present {
+  background: var(--present);
+}
+
+.tile-absent {
+  background: var(--absent);
+}
+
+.tile.revealed {
+  animation: flip 0.5s ease;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+
+.tile-skeleton {
+  border-color: var(--surface);
+  background: var(--surface);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.answer-line {
+  margin: 4px 0 0;
+  font-size: 15px;
+  text-align: center;
+}
+
+@keyframes flip {
+  0% {
+    transform: rotateX(0);
+  }
+  50% {
+    transform: rotateX(-90deg);
+  }
+  100% {
+    transform: rotateX(0);
+  }
+}
+
+@keyframes pop {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes shake {
+  10%,
+  90% {
+    transform: translateX(-2px);
+  }
+  20%,
+  80% {
+    transform: translateX(4px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-6px);
+  }
+  40%,
+  60% {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ---- Actions (hint / share) ---- */
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.action-btn {
+  flex: 1;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.hint-btn {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--absent);
+}
+
+.share-btn {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* ---- Keyboard ---- */
+
+.keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.keyboard-row {
+  display: flex;
+  gap: 4px;
+}
+
+.key {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 56px;
+  border: none;
+  border-radius: 6px;
+  background: var(--key-bg);
+  color: var(--key-text);
+  font-size: 18px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+
+.key-wide {
+  flex: 1.6 1 0;
+  font-size: 14px;
+}
+
+.key-correct {
+  background: var(--correct);
+  color: #fff;
+}
+
+.key-present {
+  background: var(--present);
+  color: #fff;
+}
+
+.key-absent {
+  background: var(--absent);
+  color: #fff;
+  opacity: 0.6;
+}
+
+/* ---- Distribution ---- */
+
+.distribution {
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.distribution h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.dist-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.dist-label {
+  width: 14px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.dist-bar {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 3px;
+  padding: 2px 6px;
+  min-height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  font-weight: 700;
+}
+
+/* ---- Leaderboard ---- */
+
+.leaderboard {
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.leaderboard h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.leaderboard-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.leaderboard-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 6px 4px;
+  border-radius: 6px;
+}
+
+.leaderboard-me {
+  background: var(--bg);
+  outline: 1px solid var(--accent);
+  font-weight: 700;
+}
+
+.leaderboard-rank {
+  width: 20px;
+  text-align: center;
+  font-weight: 800;
+}
+
+.leaderboard-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leaderboard-today,
+.leaderboard-stats {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.leaderboard-me .leaderboard-today,
+.leaderboard-me .leaderboard-stats {
+  color: var(--text);
+}
+
+/* ---- Theme picker modal ---- */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.55);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 50;
+}
+
+.modal {
+  width: 100%;
+  max-width: 480px;
+  max-height: 82dvh;
+  overflow-y: auto;
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 16px 16px 0 0;
+  padding: 16px;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  color: var(--text);
+  font-size: 18px;
+  padding: 4px 8px;
+}
+
+.theme-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.theme-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.theme-active {
+  outline: 2px solid var(--accent);
+}
+
+.theme-swatches {
+  display: flex;
+}
+
+.theme-swatches span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  margin-inline-start: -5px;
+}
+
+.theme-swatches span:first-child {
+  margin-inline-start: 0;
+}
+
+.theme-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-name {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.theme-price {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.theme-badge {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.theme-btn {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.theme-buy {
+  background: var(--present);
+}
+
+.modal-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* ---- Toast / error ---- */
+
+.toast {
+  position: fixed;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  background: var(--text);
+  color: var(--bg);
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  z-index: 100;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+}
+
+.error-panel {
+  background: var(--surface);
+  border: 1px solid var(--present);
+  border-radius: 10px;
+  padding: 20px 16px;
+  text-align: center;
+}
+
+.error-panel p {
+  margin: 0 0 14px;
+  line-height: 1.8;
+}
+
+.error-panel button {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Small screens: keep 5 tiles fitting with comfortable tap targets. */
+@media (max-width: 360px) {
+  .tile {
+    width: 46px;
+    height: 46px;
+    font-size: 23px;
+  }
+
+  .key {
+    height: 50px;
+    font-size: 16px;
+  }
+}
