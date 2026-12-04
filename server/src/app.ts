@@ -46,6 +46,28 @@ export function createApp(config: Config, store: Store): express.Express {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
+  // --- CORS ---------------------------------------------------------------
+  // The Mini App is served from a different origin than the API (Netlify
+  // static hosting vs Render API server), so browsers need CORS headers.
+  // The API is protected by Telegram initData HMAC, so CORS only gates
+  // which browser origins may call it. CORS_ORIGINS (comma-separated)
+  // restricts it; empty = allow any origin.
+  const allowedOrigins = new Set(config.corsOrigins);
+  app.use((req, res, next) => {
+    const origin = req.header('origin');
+    if (origin && (allowedOrigins.size === 0 || allowedOrigins.has(origin))) {
+      res.header('Access-Control-Allow-Origin', origin);
+      res.header('Vary', 'Origin');
+    }
+    res.header('Access-Control-Allow-Headers', 'Content-Type, x-telegram-init-data');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
   const bot = config.botToken ? createBot(config.botToken, store, config.webAppUrl) : null;
 
   // --- auth ---------------------------------------------------------------

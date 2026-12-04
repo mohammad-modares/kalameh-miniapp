@@ -1,0 +1,43 @@
+# Kalameh — کلمه‌ی روز: Render Blueprint (free tier)
+#
+# Import this repo as a Blueprint in the Render dashboard
+# (New → Blueprint) and Render creates the web service below.
+# Secrets are never in this file: TELEGRAM_BOT_TOKEN is marked sync:false,
+# so Render asks for it in the dashboard at creation time — paste it from
+# server/.env (never share it anywhere else).
+#
+# PUBLIC_URL is intentionally NOT set here: Render sets RENDER_EXTERNAL_URL
+# automatically and the server uses it as its public URL, so the first
+# deploy already has the right value.
+#
+# WEBAPP_URL and CORS_ORIGINS point at the Netlify client, which does not
+# exist until the client is deployed — set them in the Render dashboard
+# after the Netlify URL is known (see DEPLOY.md step 3). They are marked
+# sync:false so Blueprint creation prompts for them (leave blank at first
+# import and fill them in afterwards).
+
+services:
+  - type: web
+    name: kalameh-server
+    runtime: node
+    # The server lives in server/ (package.json, tsconfig, src/).
+    rootDir: server
+    plan: free
+    region: frankfurt
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # Node 24 is required (node:sqlite). Render's default is older,
+      # so pin it explicitly.
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: WEBAPP_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      # Bot runs in long-polling mode inside the server process (default).
+      - key: RUN_BOT
+        value: "true"

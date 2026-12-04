@@ -139,6 +139,10 @@ game flow incl. streaks, restorable streaks, and stats.
 
 ## Getting it live
 
+> **Full click-by-click runbook: [DEPLOY.md](DEPLOY.md)** — the summary
+> below is the shape of it; the runbook is what the browser deployment
+> follows (Render free tier for the API server, Netlify for the client).
+
 User-side steps, in order:
 
 1. **Create the bot** — in Telegram, talk to **@BotFather**, send `/newbot`,

@@ -1,7 +1,12 @@
 /**
  * API client — talks to the game server with exactly the contract in the
- * task spec. Base is same-origin in production; in dev Vite proxies /api
- * to http://localhost:3000 (see vite.config.ts).
+ * task spec.
+ *
+ * Base URL: same-origin by default (the Mini App is served from the same
+ * origin as the API). When the client is deployed separately from the API
+ * (e.g. Netlify static hosting + Render API server), set VITE_API_URL at
+ * build time to the server's public URL, e.g.
+ * https://kalameh-server.onrender.com — it is baked into the build.
  *
  * Auth: Telegram WebApp initData is sent as `x-telegram-init-data` on
  * every request when present. Without it (dev preview outside Telegram)
@@ -17,6 +22,11 @@ import type {
   ThemeDef,
   TodayResponse,
 } from '../../src/shared/types.js';
+
+const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(
+  /\/$/,
+  '',
+);
 
 export class ApiError extends Error {
   status: number;
@@ -37,7 +47,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   let res: Response;
   try {
-    res = await fetch(path, { ...options, headers });
+    res = await fetch(API_BASE + path, { ...options, headers });
   } catch {
     throw new ApiError(0, 'network', 'خطا در اتصال به سرور');
   }

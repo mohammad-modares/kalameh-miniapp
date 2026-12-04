@@ -8,6 +8,8 @@ export interface Config {
   botToken: string;
   /** Public URL of this server (used for the webhook + Mini App links). */
   publicUrl: string;
+  /** Browser origins allowed to call the API (the Mini App host). Empty = any origin. */
+  corsOrigins: string[];
   /** Telegram user IDs allowed to call admin endpoints (comma-separated). */
   adminUserIds: number[];
   /**
@@ -33,11 +35,21 @@ function envInt(name: string, fallback: number): number {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const publicUrl = (env.PUBLIC_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+  // On Render the platform sets RENDER_EXTERNAL_URL to the service's public
+  // URL, so PUBLIC_URL never has to be typed in by hand after first deploy.
+  const publicUrl = (
+    env.PUBLIC_URL ??
+    env.RENDER_EXTERNAL_URL ??
+    'http://localhost:3000'
+  ).replace(/\/$/, '');
   return {
     port: envInt('PORT', 3000),
     botToken: env.TELEGRAM_BOT_TOKEN ?? '',
     publicUrl,
+    corsOrigins: (env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
     adminUserIds: (env.ADMIN_USER_IDS ?? '')
       .split(',')
       .map((s) => s.trim())
