@@ -81,7 +81,7 @@ server allows the Netlify origin via `CORS_ORIGINS`. Order matters:
        `https://kalameh-server.onrender.com` (no trailing slash).
 4. Click **Deploy**. First build takes ~1–2 minutes.
 5. When it shows **Published**, copy the site URL at the top — it looks
-   like `https://kalameh.netlify.app` (or a random name Netlify assigned;
+   like `https://kalameh-miniapp.pages.dev` (or a random name Netlify assigned;
    use the exact URL it shows). **Write it down — this is your `APP_URL`.**
 6. Verify: open `<APP_URL>` in a browser. Outside Telegram you should see
    the game with a preview banner (the board works in preview mode; real
@@ -95,8 +95,8 @@ server allows the Netlify origin via `CORS_ORIGINS`. Order matters:
    **Environment** tab.
 2. Set these two variables to your Netlify URL from step 2 (no trailing
    slash):
-   - `CORS_ORIGINS` = `https://kalameh.netlify.app` (your real `APP_URL`)
-   - `WEBAPP_URL` = `https://kalameh.netlify.app` (same value)
+   - `CORS_ORIGINS` = `https://kalameh-miniapp.pages.dev` (your real `APP_URL`)
+   - `WEBAPP_URL` = `https://kalameh-miniapp.pages.dev` (same value)
 3. Click **Save Changes**. Render automatically redeploys/restarts the
    service (takes ~1 minute). This is what lets the Mini App call the API
    (CORS) and what the bot's `/start` button links to.
